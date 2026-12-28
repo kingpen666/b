@@ -4,16 +4,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <meta name="theme-color" content="#090a0f">
+  <meta name="theme-color" content="#0b0b0c">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <link rel="preconnect" href="https://api.rule34.xxx" crossorigin>
   <link rel="preconnect" href="https://ahrimp4.rule34.xxx" crossorigin>
-  <link rel="dns-prefetch" href="https://api.rule34.xxx">
-  <link rel="dns-prefetch" href="https://ahrimp4.rule34.xxx">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <!-- Font non-blocking: halaman tampil dengan font sistem dulu, lalu swap -->
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&display=swap" media="print" onload="this.media='all'">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <link rel="apple-touch-icon" href="icon-192.png">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -24,84 +24,81 @@
 </head>
 
 <body>
-  <div class="app-container">
-    <nav class="app-nav" id="appNav" aria-label="Navigasi utama">
-      <div class="nav-brand" title="Darknight"><div class="brand-icon">D</div></div>
-      <button class="nav-item active" id="bnStream" onclick="PE.closeAll()" title="Stream"><span class="ic" data-ic="play"></span><span>Stream</span></button>
-      <button class="nav-item" id="tagBtn" onclick="PE.navTo('tags')" title="Explore Tag"><span class="ic" data-ic="tag"></span><span>Explore</span></button>
-      <button class="nav-item" id="bnPlaylist" onclick="PE.navTo('playlist')" title="Koleksi & Riwayat"><span class="ic" data-ic="layers"></span><span>Koleksi</span></button>
-      <button class="nav-item" id="filterBtn" onclick="PE.toggleFilterHub()" title="Filter"><span class="ic" data-ic="filter"></span><span>Filter</span></button>
-      <button class="nav-item" id="bnSettings" onclick="PE.navTo('settings')" title="Setelan"><span class="ic" data-ic="gear"></span><span>Setelan</span></button>
-    </nav>
+  <div class="app">
 
-    <main class="app-main">
-      <header class="app-topbar">
-        <div class="topbar-left">
-          <button class="backbtn" id="backBtn" onclick="PE.back()" title="Kembali ke posisi utama" aria-label="Kembali"><span data-ic="back"></span></button>
-          <div class="idbox-top" id="idBoxTop">
-            <span class="idprefix">#</span>
-            <input id="numberInput" type="number" inputmode="numeric" min="1" max="100000000" placeholder="ID" aria-label="Lompat ke ID post">
-            <button class="idgo" onclick="PE.goToInput()">Go</button>
-            <button class="rnd-btn" onclick="PE.randomPost()" title="Post acak (R)" aria-label="Post acak"><span data-ic="dice"></span></button>
-          </div>
-        </div>
-        <div class="topbar-right">
-          <button class="icon-tool-btn panic-hold" id="panicBtn" title="Tahan untuk sembunyikan layar (`)" aria-label="Sembunyikan layar"><span data-ic="eyeOff"></span></button>
-          <button class="icon-tool-btn" id="gridBtn" onclick="PE.toggleGrid()" title="Galeri daftar aktif" aria-label="Galeri"><span data-ic="grid"></span></button>
-          <button class="icon-tool-btn" id="fsBtn" onclick="PE.toggleFs()" title="Layar penuh" aria-label="Layar penuh"><span data-ic="expand"></span></button>
-        </div>
-      </header>
+    <!-- TOPBAR: brand · tabs (desktop) · lompat ID · alat -->
+    <header class="topbar">
+      <div class="brand"><span class="logo">D</span><span class="brand-name">darknight</span></div>
 
-      <div class="ctxbar">
-        <div class="chip" id="chip">
-          <span class="ck-ico" id="chipIco"></span>
-          <span class="ck-txt"><small id="chipKind">TAG</small><b id="chipName"></b></span>
-          <span class="ck-pos" id="chipPos"></span>
-          <button class="ck-x" onclick="PE.leavePlaylist()" title="Keluar dari tag/playlist" aria-label="Keluar"><span data-ic="x"></span></button>
-          <i class="ck-bar"><u id="chipBar"></u></i>
+      <nav class="app-nav" id="appNav" aria-label="Navigasi utama">
+        <button class="nav-item active" id="bnStream" onclick="PE.closeAll()"><span class="ic" data-ic="play"></span><span>Stream</span></button>
+        <button class="nav-item" id="tagBtn" onclick="PE.navTo('tags')"><span class="ic" data-ic="search"></span><span>Explore</span></button>
+        <button class="nav-item" id="bnPlaylist" onclick="PE.navTo('playlist')"><span class="ic" data-ic="layers"></span><span>Koleksi</span></button>
+        <button class="nav-item" id="filterBtn" onclick="PE.toggleFilterHub()"><span class="ic" data-ic="filter"></span><span>Filter</span></button>
+        <button class="nav-item" id="bnSettings" onclick="PE.navTo('settings')"><span class="ic" data-ic="gear"></span><span>Setelan</span></button>
+      </nav>
+
+      <div class="tools">
+        <button class="backbtn" id="backBtn" onclick="PE.back()" title="Kembali ke posisi utama (B)" aria-label="Kembali"><span data-ic="back"></span></button>
+        <div class="idbox-top" id="idBoxTop">
+          <span class="idprefix">#</span>
+          <input id="numberInput" type="number" inputmode="numeric" min="1" max="100000000" placeholder="ID post" aria-label="Lompat ke ID post">
+          <button class="idgo" onclick="PE.goToInput()" aria-label="Buka"><span data-ic="arrowRight"></span></button>
         </div>
+        <button class="tool" onclick="PE.randomPost()" title="Acak (R)" aria-label="Post acak"><span data-ic="dice"></span></button>
+        <button class="tool" id="gridBtn" onclick="PE.toggleGrid()" title="Galeri daftar aktif" aria-label="Galeri"><span data-ic="grid"></span></button>
+        <button class="tool hide-sm" id="fsBtn" onclick="PE.toggleFs()" title="Layar penuh" aria-label="Layar penuh"><span data-ic="expand"></span></button>
+        <button class="tool" id="panicBtn" title="Tahan untuk sembunyikan layar (`)" aria-label="Sembunyikan layar"><span data-ic="eyeOff"></span></button>
       </div>
+    </header>
 
+    <!-- VIEWER -->
+    <main class="viewer">
       <div class="stage-wrapper">
         <div class="stage" id="stage">
           <div class="swipe-layer" id="swipeLayer">
             <div class="zoom-layer" id="zoomLayer"><span id="status">Pilih nomor post</span></div>
           </div>
 
-          <div class="hint l" id="hintL"><span class="h-ico" data-ic="trash"></span><span class="h-txt">Hapus</span></div>
-          <div class="hint r" id="hintR"><span class="h-ico" data-ic="plus"></span><span class="h-txt">Simpan</span></div>
-          <div class="hintv d" id="hintD"><span class="h-ico" data-ic="arrowUp"></span><span class="h-txt">Berikutnya</span></div>
-          <div class="hintv u" id="hintU"><span class="h-ico" data-ic="arrowDown"></span><span class="h-txt">Sebelumnya</span></div>
+          <div class="hint l" id="hintL"><span class="h-ico" data-ic="trash"></span><span>Hapus</span></div>
+          <div class="hint r" id="hintR"><span class="h-ico" data-ic="plus"></span><span>Simpan</span></div>
+          <div class="hintv d" id="hintD"><span class="h-ico" data-ic="arrowUp"></span><span>Berikutnya</span></div>
+          <div class="hintv u" id="hintU"><span class="h-ico" data-ic="arrowDown"></span><span>Sebelumnya</span></div>
 
-          <div class="autobar" id="autoBar">
-            <div class="fill" id="autoFill"></div>
-            <div class="lbl" id="autoLbl">5.0s</div>
-          </div>
+          <div class="autobar" id="autoBar"><div class="fill" id="autoFill"></div><div class="lbl" id="autoLbl">5.0s</div></div>
           <div class="spin" id="spin"></div>
-
           <div class="zoom-badge" id="zoomBadge">1.0x</div>
           <div class="vprog" id="vprog"><i id="vprogFill"></i></div>
           <div class="speed-badge" id="speedBadge"><span data-ic="play"></span><span data-ic="play"></span><b>2×</b></div>
 
-          <div class="idtag-box" id="idTagBox">
-            <span class="idtag" id="idTag">#1</span>
-            <span class="idfmt" id="idFormat"></span>
-          </div>
-          <button class="stage-fab" id="soundBtn" onclick="PE.toggleSound()" title="Suara video (M)" aria-label="Suara video" style="display:none"><span data-ic="mute"></span></button>
+          <div class="idtag-box" id="idTagBox"><span class="idtag" id="idTag">#1</span><span class="idfmt" id="idFormat"></span></div>
+          <button class="stage-fab" id="soundBtn" onclick="PE.toggleSound()" title="Suara (M)" aria-label="Suara video" style="display:none"><span data-ic="mute"></span></button>
         </div>
-      </div>
 
-      <div class="post-actionbar" id="postActionBar">
-        <button class="action-btn" id="favBtn" onclick="PE.toggleFav()" title="Favorit (F)"><span id="favIco" data-ic="heart"></span><span id="favText">Suka</span></button>
-        <button class="action-btn" id="plBtnAction" onclick="PE.togglePopup()" title="Simpan ke koleksi (P)"><span id="plIcoAction" data-ic="plus"></span><span>Koleksi</span></button>
-        <button class="action-btn" onclick="PE.download()" title="Unduh kualitas penuh"><span data-ic="download"></span><span>Unduh</span></button>
-        <button class="action-btn" id="autoBtn" onclick="PE.toggleAuto()" title="Putar otomatis (A)"><span id="autoIco" data-ic="play"></span><span id="autoTxt">Auto</span></button>
-        <button class="action-btn" onclick="PE.openInfo()" title="Detail & tag post (I)"><span data-ic="info"></span><span>Detail</span></button>
+        <!-- Konteks tag/playlist aktif: pill melayang -->
+        <div class="ctxbar">
+          <div class="chip" id="chip">
+            <span class="ck-ico" id="chipIco"></span>
+            <span class="ck-txt"><small id="chipKind">TAG</small><b id="chipName"></b></span>
+            <span class="ck-pos" id="chipPos"></span>
+            <button class="ck-x" onclick="PE.leavePlaylist()" title="Keluar" aria-label="Keluar"><span data-ic="x"></span></button>
+            <i class="ck-bar"><u id="chipBar"></u></i>
+          </div>
+        </div>
+
+        <!-- Rail aksi vertikal -->
+        <aside class="post-actionbar" id="postActionBar" aria-label="Aksi post">
+          <button class="action-btn" id="favBtn" onclick="PE.toggleFav()" title="Suka (F)"><span class="a-ico" id="favIco" data-ic="heart"></span><span class="a-lbl" id="favText">Suka</span></button>
+          <button class="action-btn" id="plBtnAction" onclick="PE.togglePopup()" title="Simpan ke koleksi (P)"><span class="a-ico" id="plIcoAction" data-ic="plus"></span><span class="a-lbl">Simpan</span></button>
+          <button class="action-btn" id="autoBtn" onclick="PE.toggleAuto()" title="Putar otomatis (A)"><span class="a-ico" id="autoIco" data-ic="play"></span><span class="a-lbl" id="autoTxt">Auto</span></button>
+          <button class="action-btn" onclick="PE.download()" title="Unduh"><span class="a-ico" data-ic="download"></span><span class="a-lbl">Unduh</span></button>
+          <button class="action-btn" onclick="PE.openInfo()" title="Detail (I)"><span class="a-ico" data-ic="info"></span><span class="a-lbl">Detail</span></button>
+        </aside>
       </div>
     </main>
   </div>
 
-  <!-- BOTTOM SHEET (EXPLORE / KOLEKSI / SETELAN) -->
+  <!-- PANEL: drawer kanan (desktop) / bottom sheet (HP) -->
   <div class="backdrop" id="sheetBackdrop"></div>
   <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="Panel">
     <div class="grab"></div>
@@ -112,13 +109,13 @@
     </div>
     <div class="sbody" id="sheetBody"></div>
   </div>
-  <input type="file" id="importFile" accept="application/json,.json" style="display:none">
+  <input type="file" id="importFile" accept="application/json,.json" hidden>
 
-  <!-- MODAL DETAIL INFO POST -->
+  <!-- DETAIL POST -->
   <div class="modal" id="infoBackdrop" role="dialog" aria-modal="true" aria-labelledby="infoTitle" onclick="PE.closeInfo(event)">
     <div class="box box-info" onclick="event.stopPropagation()">
       <div class="mhead">
-        <h4 id="infoTitle">Post #<span id="infoId"></span></h4>
+        <h4 id="infoTitle">Post <span class="mono">#<span id="infoId"></span></span></h4>
         <button class="hb" onclick="PE.closeInfo()" aria-label="Tutup"><span data-ic="x"></span></button>
       </div>
       <div id="infoMeta" class="info-meta"></div>
@@ -130,42 +127,42 @@
     </div>
   </div>
 
-  <!-- MODAL GUIDE -->
-  <div class="modal" id="guideBackdrop" role="dialog" aria-modal="true" aria-label="Panduan penggunaan" onclick="PE.closeGuide(event)">
-    <div class="box guide-box" onclick="event.stopPropagation()">
+  <!-- PANDUAN -->
+  <div class="modal" id="guideBackdrop" role="dialog" aria-modal="true" aria-label="Panduan" onclick="PE.closeGuide(event)">
+    <div class="box" onclick="event.stopPropagation()">
       <div class="mhead">
-        <h4>Panduan Singkat</h4>
+        <h4>Panduan</h4>
         <button class="hb" onclick="PE.closeGuide()" aria-label="Tutup"><span data-ic="x"></span></button>
       </div>
-      <div class="guide-content">
-        <div><b>Swipe Atas / Bawah:</b> Post berikutnya / sebelumnya.</div>
-        <div><b>Pinch / Ketuk 2×:</b> Zoom gambar (atau Favorit bila diaktifkan di Setelan).</div>
-        <div><b>Video:</b> Tahan layar = 2× · Ketuk 2× kiri/kanan = ±10 dtk.</div>
-        <div><b>Tempel link/ID:</b> Ctrl+V di mana saja langsung membuka post. <b>G</b> = fokus ID.</div>
-        <div><b>Privasi:</b> Tahan ikon mata atau tekan <kbd class="key">`</kbd> untuk menutup layar.</div>
-        <div><b>Pintasan PC:</b> <kbd class="key">↑↓←→</kbd> Navigasi · <kbd class="key">Space</kbd> Play · <kbd class="key">F</kbd> Suka · <kbd class="key">P</kbd> Koleksi · <kbd class="key">I</kbd> Detail · <kbd class="key">R</kbd> Acak · <kbd class="key">M</kbd> Suara · <kbd class="key">J/L</kbd> ±5s</div>
-      </div>
-      <button class="bwide b-pri" style="margin-top:10px" onclick="PE.closeGuide()">Mengerti</button>
+      <dl class="guide">
+        <dt>Swipe ↑ ↓</dt><dd>Post berikutnya / sebelumnya</dd>
+        <dt>Pinch · ketuk 2×</dt><dd>Zoom gambar (atau Suka, bila diaktifkan)</dd>
+        <dt>Video</dt><dd>Tahan = 2× · ketuk 2× kiri/kanan = ±10 dtk</dd>
+        <dt>Ctrl+V</dt><dd>Tempel link/ID untuk langsung membuka</dd>
+        <dt>Privasi</dt><dd>Tahan ikon mata atau tekan <kbd>`</kbd></dd>
+        <dt>Keyboard</dt><dd><kbd>↑↓</kbd> navigasi <kbd>Space</kbd> play <kbd>F</kbd> suka <kbd>P</kbd> simpan <kbd>I</kbd> detail <kbd>R</kbd> acak <kbd>M</kbd> suara <kbd>G</kbd> ID</dd>
+      </dl>
+      <button class="bwide b-pri" onclick="PE.closeGuide()">Mengerti</button>
     </div>
   </div>
 
-  <!-- MODAL POPUP PLAYLIST -->
+  <!-- SIMPAN KE KOLEKSI -->
   <div class="modal" id="popupBackdrop" role="dialog" aria-modal="true" aria-labelledby="popupTitle" onclick="PE.closePopup(event)">
     <div class="box" onclick="event.stopPropagation()">
-      <h4 id="popupTitle">Simpan ke Koleksi</h4>
+      <div class="mhead">
+        <h4 id="popupTitle">Simpan ke Koleksi</h4>
+        <button class="hb" onclick="PE.closePopup()" aria-label="Tutup"><span data-ic="x"></span></button>
+      </div>
       <div class="plist" id="popupList"></div>
       <div class="newrow" id="popupNewRow">
         <input class="t" type="text" id="popupNewInput" placeholder="Nama playlist baru…" maxlength="40">
-        <button class="bwide b-pri" style="width:auto;padding:0 14px" onclick="PE.confirmNewPl()">OK</button>
+        <button class="b-pri btn-sm" onclick="PE.confirmNewPl()">OK</button>
       </div>
-      <div class="mfoot">
-        <button class="bwide b-pri" onclick="PE.showNewRow()">Buat Baru</button>
-        <button class="bwide b-sec" onclick="PE.closePopup()">Tutup</button>
-      </div>
+      <button class="bwide b-sec" onclick="PE.showNewRow()"><span data-ic="plus"></span><span>Playlist baru</span></button>
     </div>
   </div>
 
-  <!-- MODAL DIALOG CONFIRMATION -->
+  <!-- KONFIRMASI -->
   <div class="modal" id="dlgBackdrop" role="dialog" aria-modal="true" aria-labelledby="dlgMsg">
     <div class="box box-sm">
       <p class="dmsg" id="dlgMsg"></p>
@@ -177,66 +174,65 @@
     </div>
   </div>
 
-  <!-- FILTER HUB OVERLAY -->
+  <!-- FILTER: drawer kanan (desktop) / bottom sheet (HP) -->
   <div class="filter-hub-backdrop" id="filterHubBackdrop" role="dialog" aria-modal="true" aria-label="Filter" onclick="PE.closeFilterHub(event)">
     <div class="filter-hub" id="filterHub" onclick="event.stopPropagation()">
-      <div class="fh-head">
-        <b><span data-ic="filter"></span>Filter</b>
-        <button class="fh-close" onclick="PE.closeFilterHub()" aria-label="Tutup"><span data-ic="x"></span></button>
+      <div class="shead">
+        <span class="hb-spacer"></span>
+        <div class="stitle">Filter</div>
+        <button class="hb" onclick="PE.closeFilterHub()" aria-label="Tutup"><span data-ic="x"></span></button>
       </div>
+      <div class="fh-body">
+        <section class="fh-sec">
+          <label>Urutan</label>
+          <div class="seg seg-full">
+            <button id="fhSortNewest" onclick="PE.setHubSort('newest')"><span data-ic="sparkle"></span><span>Baru</span></button>
+            <button id="fhSortHot" onclick="PE.setHubSort('hot')"><span data-ic="flame"></span><span>Hot</span></button>
+            <button id="fhSortPopular" onclick="PE.setHubSort('popular')"><span data-ic="star"></span><span>Top</span></button>
+            <button id="fhSortOldest" onclick="PE.setHubSort('oldest')"><span data-ic="clock"></span><span>Lama</span></button>
+          </div>
+        </section>
 
-      <div class="fh-sec">
-        <label>Urutan</label>
-        <div class="fh-sort-seg">
-          <button id="fhSortNewest" onclick="PE.setHubSort('newest')" title="Terbaru"><span data-ic="sparkle"></span><span>Baru</span></button>
-          <button id="fhSortHot" onclick="PE.setHubSort('hot')" title="Hot"><span data-ic="flame"></span><span>Hot</span></button>
-          <button id="fhSortPopular" onclick="PE.setHubSort('popular')" title="Top Rated"><span data-ic="star"></span><span>Top</span></button>
-          <button id="fhSortOldest" onclick="PE.setHubSort('oldest')" title="Terlama"><span data-ic="clock"></span><span>Lama</span></button>
-        </div>
+        <section class="fh-sec">
+          <label>Media</label>
+          <div class="seg seg-full">
+            <button id="fhTypeAll" onclick="PE.setHubType(null)">Semua</button>
+            <button id="fhTypeVid" onclick="PE.setHubType(1)">Video</button>
+            <button id="fhTypeImg" onclick="PE.setHubType(0)">Gambar</button>
+          </div>
+        </section>
+
+        <section class="fh-sec">
+          <label>Tag aktif <button class="fh-link" onclick="PE.pickTags()">Pilih dari daftar</button></label>
+          <div class="fh-chips" id="fhActiveTagChips"></div>
+          <div class="fh-input-row">
+            <input id="fhTagInput" type="text" placeholder="Tambah tag…" maxlength="60" autocomplete="off" autocapitalize="off">
+            <button onclick="PE.addHubTag()" aria-label="Tambah"><span data-ic="plus"></span></button>
+          </div>
+        </section>
+
+        <section class="fh-sec">
+          <label>Blacklist <button class="fh-link dng" onclick="PE.pickBlockTags()">Pilih dari daftar</button></label>
+          <div class="fh-chips" id="fhBlockTagChips"></div>
+          <div class="fh-input-row">
+            <input id="fhBlockInput" type="text" placeholder="Blokir tag…" maxlength="60" autocomplete="off" autocapitalize="off">
+            <button class="dng" onclick="PE.addHubBlockTag()" aria-label="Blokir"><span data-ic="ban"></span></button>
+          </div>
+        </section>
+
+        <section class="fh-sec fh-toggle-row">
+          <span>Sembunyikan konten AI</span>
+          <button class="switch" id="fhAiBtn" onclick="PE.toggleHubAi()" aria-label="Sembunyikan konten AI"><i></i></button>
+        </section>
       </div>
-
-      <div class="fh-sec">
-        <label>Jenis Media</label>
-        <div class="fh-sort-seg">
-          <button id="fhTypeAll" onclick="PE.setHubType(null)">Semua</button>
-          <button id="fhTypeVid" onclick="PE.setHubType(1)">Video</button>
-          <button id="fhTypeImg" onclick="PE.setHubType(0)">Gambar</button>
-        </div>
-      </div>
-
-      <div class="fh-sec">
-        <label>Tag Aktif</label>
-        <div class="fh-chips" id="fhActiveTagChips"></div>
-        <div class="fh-input-row">
-          <input id="fhTagInput" type="text" placeholder="Ketik nama tag…" maxlength="60" autocomplete="off" autocapitalize="off">
-          <button onclick="PE.addHubTag()">Tambah</button>
-        </div>
-        <button class="fh-link" onclick="PE.pickTags()"><span data-ic="tag"></span><span>Pilih dari daftar tag</span></button>
-      </div>
-
-      <div class="fh-sec">
-        <label>Blacklist Tag</label>
-        <div class="fh-chips" id="fhBlockTagChips"></div>
-        <div class="fh-input-row">
-          <input id="fhBlockInput" type="text" placeholder="Ketik tag yang diblokir…" maxlength="60" autocomplete="off" autocapitalize="off">
-          <button class="btn-dng" onclick="PE.addHubBlockTag()">Blok</button>
-        </div>
-        <button class="fh-link dng" onclick="PE.pickBlockTags()"><span data-ic="ban"></span><span>Pilih tag untuk diblokir</span></button>
-      </div>
-
-      <div class="fh-toggle-row">
-        <span>Sembunyikan Konten AI</span>
-        <button class="switch" id="fhAiBtn" onclick="PE.toggleHubAi()" aria-label="Sembunyikan konten AI"><i></i></button>
-      </div>
-
       <div class="fh-actions">
-        <button class="fh-reset" onclick="PE.resetFilter()">Reset</button>
-        <button class="fh-apply-btn" onclick="PE.applyFilterHub()">Terapkan &amp; Putar</button>
+        <button class="bwide b-sec" onclick="PE.resetFilter()">Reset</button>
+        <button class="bwide b-pri" onclick="PE.applyFilterHub()">Terapkan &amp; Putar</button>
       </div>
     </div>
   </div>
 
-  <button class="fs-exit" id="fsExit" onclick="PE.toggleFs()" aria-label="Keluar layar penuh">&#10005;</button>
+  <button class="fs-exit" id="fsExit" onclick="PE.toggleFs()" aria-label="Keluar layar penuh"><span data-ic="x"></span></button>
   <div class="panic-cover" id="panicCover" aria-hidden="true">
     <div class="panic-note">Catatan</div>
     <form id="panicForm" autocomplete="off" style="display:none">

@@ -3933,6 +3933,9 @@ function parseApiResponse(raw) {
 
       // ===== Auto-tutup panel: tap area gelap + geser turun =====
       sheetBackdrop.addEventListener("click", closeSheet);
+      // Desktop: panel = drawer kanan, geser-turun untuk menutup hanya berlaku di HP
+      var wideMq = window.matchMedia("(min-width: 1024px)");
+      function isWide() { return wideMq.matches; }
       (function sheetDrag() {
         var y0 = 0, dy = 0, drag = false, lastY = 0, lastT = 0, vel = 0;
         var grab = sheet.querySelector(".grab"), shead = sheet.querySelector(".shead");
@@ -3956,7 +3959,7 @@ function parseApiResponse(raw) {
           n.addEventListener("pointermove", function (e) {
             if (!down || e.pointerId !== pid) return;
             if (!drag) {
-              if (e.clientY - sy < 6) return;
+              if (e.clientY - sy < 6 || isWide()) return;
               begin(sy); try { n.setPointerCapture(pid); } catch (er) { }
             }
             moveTo(e.clientY);
@@ -3975,7 +3978,7 @@ function parseApiResponse(raw) {
           if (by0 === null) return;
           var t = e.touches[0], ddy = t.clientY - by0, ddx = t.clientX - bx0;
           if (!engaged) {
-            if (sheetBody.scrollTop > 0) { by0 = null; return; }
+            if (sheetBody.scrollTop > 0 || isWide()) { by0 = null; return; }
             if (ddy < 0) return;
             if (ddy > 8 && Math.abs(ddx) < ddy) { engaged = true; begin(by0); } else return;
           }
