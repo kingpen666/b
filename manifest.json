@@ -1,12 +1,12 @@
 {
   "name": "Darknight",
   "short_name": "Darknight",
-  "description": "Minimalist Media Explorer",
+  "description": "Compact Minimalist Media Explorer",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0c0e",
-  "theme_color": "#0b0c0e",
+  "background_color": "#090a0f",
+  "theme_color": "#090a0f",
   "orientation": "portrait-primary",
   "icons": [
     {

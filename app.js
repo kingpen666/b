@@ -66,8 +66,7 @@
         var list = (root || document).querySelectorAll("[data-ic]");
         for (var i = 0; i < list.length; i++) list[i].innerHTML = ic(list[i].getAttribute("data-ic"));
       }
-      var LEAD = /^[\u{1F000}-\u{1FAFF}\u{2190}-\u{21FF}\u{2300}-\u{23FF}\u{25A0}-\u{25FF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}️‍\s]+/u;
-      function lead(t) { return typeof t === "string" ? t.replace(LEAD, "") : t; }
+      function lead(t) { return t; }
 
       var okLS = true, mem = {};
       try { localStorage.setItem("__t", "1"); localStorage.removeItem("__t"); } catch (e) { okLS = false; }
@@ -93,7 +92,7 @@
       function jset(k, v) { try { lsSet(k, JSON.stringify(v)); } catch (e) { } }
 
       var S = (function () {
-        var d = { interval: 5, skipMissing: true, fit: "contain", muted: true, saver: false, keepZoom: false, speed: 1, filterAi: false, autoNextVid: false, markSeen: true, safeMode: false, autoPanic: false, autoOffline: false, hswipe: false, dblFav: false, wheelNav: false, autoClose: true, haptic: true, sfx: false, skipSeen: false };
+        var d = { interval: 5, skipMissing: true, fit: "contain", muted: true, saver: false, keepZoom: false, speed: 1, filterAi: false, autoNextVid: false, markSeen: true, safeMode: false, autoPanic: false, autoOffline: false, hswipe: false, dblFav: false, wheelNav: false, autoClose: true, haptic: true, skipSeen: false };
         var s = jget("pe_settings", {});
         if (!s || typeof s !== "object" || Array.isArray(s)) s = {};
         for (var k in d) if (Object.prototype.hasOwnProperty.call(s, k)) d[k] = s[k];
@@ -112,9 +111,8 @@
         if (typeof d.hswipe !== "boolean") d.hswipe = false;
         if (typeof d.dblFav !== "boolean") d.dblFav = false;
         if (typeof d.wheelNav !== "boolean") d.wheelNav = false;
-        if (typeof d.autoClose !== "boolean") d.autoClose = true;
+        d.autoClose = true;
         if (typeof d.haptic !== "boolean") d.haptic = true;
-        if (typeof d.sfx !== "boolean") d.sfx = false;
         if (typeof d.skipSeen !== "boolean") d.skipSeen = false;
         if (!isFinite(Number(d.speed)) || Number(d.speed) < 0.25 || Number(d.speed) > 4) d.speed = 1; else d.speed = Number(d.speed);
         return d;
@@ -145,11 +143,9 @@
         h.style.left = (x || window.innerWidth / 2) + "px";
         h.style.top = (y || window.innerHeight / 2) + "px";
         document.body.appendChild(h);
-        burst(x || window.innerWidth / 2, y || window.innerHeight / 2, 12);
-        sfx("like");
         setTimeout(function () {
           if (h.parentNode) h.parentNode.removeChild(h);
-        }, 780);
+        }, 650);
       }
 
       var sp = parseInt(lsGet("lastPost"), 10);
@@ -194,35 +190,17 @@
       var seenSet = new Set((jget("pe_seen", []) || []).filter(validId));
       var seenT = null;
       function saveSeen() { clearTimeout(seenT); jset("pe_seen", Array.from(seenSet)); }
-      // ===== Statistik harian + streak =====
-      function dayKey(d) { d = d || new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
-      var daily = jget("pe_daily", {}); if (!daily || typeof daily !== "object" || Array.isArray(daily)) daily = {};
-      function bumpDaily() {
-        var k = dayKey(); daily[k] = (daily[k] || 0) + 1;
-        var ks = Object.keys(daily).sort(); while (ks.length > 120) delete daily[ks.shift()];
-        jset("pe_daily", daily);
-        var n = daily[k];
-        if (n === 25 || n === 50 || n === 100 || n === 250 || n === 500 || n === 1000) { toast(n + " post baru hari ini", "ok"); vibe([10, 30, 10]); }
-      }
-      function streakDays() {
-        var d = new Date(), s = 0;
-        if (!daily[dayKey(d)]) d.setDate(d.getDate() - 1); // hari ini belum mulai: streak kemarin tetap dihitung
-        while (daily[dayKey(d)]) { s++; d.setDate(d.getDate() - 1); }
-        return s;
-      }
       function markSeen(id) {
         if (S.markSeen === false || seenSet.has(id)) return;
-        seenSet.add(id); bumpDaily();
+        seenSet.add(id);
         if (seenSet.size > 10000) seenSet.delete(seenSet.values().next().value);
         clearTimeout(seenT); seenT = setTimeout(saveSeen, 1500);
       }
 
       var toastT = null;
       function toast(msg, type, action) {
-        toastEl.textContent = lead(msg);
+        toastEl.textContent = msg;
         toastEl.className = "toast" + (type ? " " + type : "") + (action ? " act" : "");
-        void toastEl.offsetWidth; // paksa reflow agar animasi toast diulang tiap pesan baru
-        if (type === "bad") sfx("bad");
         toastEl.classList.add("show");
         if (action) {
           var ab = document.createElement("button");
@@ -233,9 +211,12 @@
           };
           toastEl.appendChild(ab);
         }
-        clearTimeout(toastT); var dur = action ? 5500 : 1800; toastEl.style.setProperty("--toast-dur", dur + "ms"); toastT = setTimeout(function () { toastEl.classList.remove("show"); }, dur);
+        clearTimeout(toastT); var dur = action ? 5000 : 1700; toastT = setTimeout(function () { toastEl.classList.remove("show"); }, dur);
       }
-      function pulse(node, cls) { if (!node) return; node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); setTimeout(function () { node.classList.remove(cls); }, 700); }
+      function pulse() { }
+      function sfx() { }
+      function burst() { }
+      function burstFrom() { }
       function snapPlaylists() { try { return JSON.stringify(playlists); } catch (e) { return null; } }
       function restorePlaylists(snap) {
         if (!snap) return;
@@ -258,39 +239,6 @@
       function dlgNo() { dlgBackdrop.classList.remove("open"); dlgCb = null; }
       dlgInput.addEventListener("keydown", function (e) { if (e.key === "Enter") dlgYes(); });
       function vibe(ms) { try { if (S.haptic !== false && navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) { } }
-
-      // Efek suara kecil (opsional, default mati) lewat WebAudio, tanpa file eksternal
-      var _ac = null;
-      function sfx(kind) {
-        if (!S.sfx) return;
-        try {
-          _ac = _ac || new (window.AudioContext || window.webkitAudioContext)();
-          if (_ac.state === "suspended") _ac.resume();
-          var t0 = _ac.currentTime;
-          var tones = kind === "like" ? [[660, 0], [990, 0.07]] : kind === "bad" ? [[220, 0]] : [[520, 0]];
-          tones.forEach(function (n) {
-            var o = _ac.createOscillator(), g = _ac.createGain(), s = t0 + n[1];
-            o.type = "sine"; o.frequency.value = n[0];
-            g.gain.setValueAtTime(0.0001, s);
-            g.gain.exponentialRampToValueAtTime(0.12, s + 0.01);
-            g.gain.exponentialRampToValueAtTime(0.0001, s + 0.14);
-            o.connect(g); g.connect(_ac.destination); o.start(s); o.stop(s + 0.16);
-          });
-        } catch (e) { }
-      }
-
-      // Percikan partikel (Suka / Simpan)
-      function burst(x, y, n, cls) {
-        n = n || 10;
-        for (var i = 0; i < n; i++) {
-          var p = document.createElement("i"); p.className = "spark" + (cls ? " " + cls : "");
-          var a = (Math.PI * 2 * i) / n + Math.random() * 0.5, d = 36 + Math.random() * 36;
-          p.style.cssText = "left:" + x + "px;top:" + y + "px;--dx:" + (Math.cos(a) * d).toFixed(1) + "px;--dy:" + (Math.sin(a) * d).toFixed(1) + "px;--s:" + (0.6 + Math.random() * 0.9).toFixed(2);
-          document.body.appendChild(p);
-          (function (q) { setTimeout(function () { if (q.parentNode) q.parentNode.removeChild(q); }, 720); })(p);
-        }
-      }
-      function burstFrom(node, n, cls) { if (!node) return; var r = node.getBoundingClientRect(); burst(r.left + r.width / 2, r.top + r.height / 2, n, cls); }
 
       function copyText(txt, okMsg) {
         function done(ok) { toast(ok ? okMsg : "Gagal menyalin", ok ? "ok" : "bad"); if (ok) vibe(10); }
@@ -361,46 +309,52 @@ function parseApiResponse(raw) {
 
       // Mengembalikan array post. Melempar error HANYA jika semua jalur gagal (jaringan / respons rusak).
       // Array kosong berarti benar-benar tidak ada hasil.
-      var rateLimitedUntil = 0;
-      async function rule34ApiFetch(params) {
-        if (Date.now() < rateLimitedUntil) throw new Error("Rate limited");
+      var rateLimitedUntil = 0, inflightApi = new Map();
+      function rule34ApiFetch(params) {
+        if (Date.now() < rateLimitedUntil) return Promise.reject(new Error("Rate limited"));
         params = Object.assign({}, params || {});
         var wantXml = !!params._xml;
         delete params._xml;
         params.api_key = R34_API_KEY;
         params.user_id = R34_USER_ID;
         if (!wantXml) params.json = "1";
-        var qs = Object.keys(params).map(function (k) {
+        var qs = Object.keys(params).sort().map(function (k) {
           return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
         }).join("&");
+        if (inflightApi.has(qs)) return inflightApi.get(qs);
 
-        var directUrl = "https://api.rule34.xxx/index.php?" + qs;
-        var isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
-        var isR34 = window.location.hostname.indexOf("rule34.xxx") !== -1;
-        var tiers = [];
-        if (isHttp && !isR34) tiers.push(["/api/dapi?" + qs, 10000]);
-        tiers.push([directUrl, 8000]);
-        if (!isHttp || isR34) tiers.push(["/api/dapi?" + qs, 10000]);
-        tiers.push(["https://api.allorigins.win/raw?url=" + encodeURIComponent(directUrl), 10000]);
+        var p = (async function () {
+          var directUrl = "https://api.rule34.xxx/index.php?" + qs;
+          var isHttp = window.location.protocol === "http:" || window.location.protocol === "https:";
+          var isR34 = window.location.hostname.indexOf("rule34.xxx") !== -1;
+          var tiers = [];
+          if (isHttp && !isR34) tiers.push(["/api/dapi?" + qs, 10000]);
+          tiers.push([directUrl, 8000]);
+          if (!isHttp || isR34) tiers.push(["/api/dapi?" + qs, 10000]);
+          tiers.push(["https://api.allorigins.win/raw?url=" + encodeURIComponent(directUrl), 10000]);
 
-        for (var attempt = 0; attempt < 2; attempt++) {
-          for (var i = 0; i < tiers.length; i++) {
-            try {
-              var res = await fetchT(tiers[i][0], tiers[i][1]);
-              if (res.status === 429) {
-                rateLimitedUntil = Date.now() + 15000;
-                throw new Error("HTTP 429");
+          for (var attempt = 0; attempt < 2; attempt++) {
+            for (var i = 0; i < tiers.length; i++) {
+              try {
+                var res = await fetchT(tiers[i][0], tiers[i][1]);
+                if (res.status === 429) {
+                  rateLimitedUntil = Date.now() + 15000;
+                  throw new Error("HTTP 429");
+                }
+                if (!res.ok) continue;
+                var parsed = parseApiResponse(await res.text());
+                if (parsed) return parsed;
+              } catch (e) {
+                if (e && e.message === "HTTP 429") throw e;
               }
-              if (!res.ok) continue;
-              var parsed = parseApiResponse(await res.text());
-              if (parsed) return parsed;
-            } catch (e) {
-              if (e && e.message === "HTTP 429") throw e;
             }
+            if (attempt === 0) await sleep(500);
           }
-          if (attempt === 0) await sleep(500);
-        }
-        throw new Error("Gagal mengambil data dari Rule34 API");
+          throw new Error("Gagal mengambil data dari Rule34 API");
+        })();
+        inflightApi.set(qs, p);
+        p.finally(function () { inflightApi.delete(qs); });
+        return p;
       }
 
       function thumbURL(id) {
@@ -474,14 +428,8 @@ function parseApiResponse(raw) {
         videoHold = false;
         if (id === current) preloadAround(id);
       }
-      function warmVideo(id, r) {
-        return;
-        if (!r || r.type !== "mp4" || id === current || r.warm) return;
-        try { var w = document.createElement("video"); w.preload = "metadata"; w.muted = true; w.src = r.url; r.warm = w; } catch (e) { }
-      }
-      function releaseWarm(r) {
-        if (r && r.warm) { try { r.warm.removeAttribute("src"); r.warm.load(); } catch (e) { } r.warm = null; }
-      }
+      function warmVideo() { }
+      function releaseWarm() { }
       function startResolve(id) {
         running++;
         var generation = cacheGeneration;
@@ -980,7 +928,6 @@ function parseApiResponse(raw) {
         if (show && anchorPost) {
           b.classList.add("on");
           b.title = "Kembali ke posisi utama #" + anchorPost;
-          $("backId").textContent = "#" + anchorPost;
         } else {
           b.classList.remove("on");
         }
@@ -3002,14 +2949,12 @@ function parseApiResponse(raw) {
 
         if (tagPickMode === "block") {
           var blkNotice = el("div", "fsum");
-          blkNotice.style.cssText = "background:rgba(239,68,68,.10);border-color:rgba(239,68,68,.3);color:#fca5a5";
-          blkNotice.innerHTML = ic("ban") + "<span>Mode sembunyikan — tap tag untuk menyembunyikan post bertag itu.</span>";
+          blkNotice.style.cssText = "background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.3);color:#fca5a5";
+          blkNotice.innerHTML = ic("ban") + "<span>Mode blokir — tap tag untuk menyembunyikan.</span>";
           var doneBtn = el("u", "", "Selesai");
           doneBtn.onclick = function () { closeSheet(); openFilterHub(); };
           blkNotice.appendChild(doneBtn);
           b.appendChild(blkNotice);
-        } else {
-          b.appendChild(el("div", "tagmode-hint", "Tap tag untuk memilih, lalu tonton."));
         }
 
         var fs = el("button", "fsum"); fs.id = "tagFsum"; fs.style.display = "none";
@@ -3239,12 +3184,14 @@ function parseApiResponse(raw) {
           if (pl.postIds.length) {
             var covId = pl.last && isIn(pl, pl.last) ? pl.last : pl.postIds[0];
             var im = new Image(); im.loading = "lazy"; im.alt = "";
-            var meta = postMetaCache.get(covId);
+            var meta = postMetaCache.get(covId), tm = thumbMeta.get(covId);
             if (meta && meta.preview_url) {
               im.src = meta.preview_url;
+            } else if (tm && tm[0]) {
+              im.src = tm[0];
             } else if (covId) {
-              get(covId).then(function (r) {
-                if (r && r.meta && r.meta.preview_url && !im.src) im.src = r.meta.preview_url;
+              fetchThumbMeta(covId).then(function (po) {
+                if (po && po.preview_url && !im.src) im.src = po.preview_url;
               });
             }
             im.onerror = function () { if (im.parentNode) im.parentNode.removeChild(im); var fb = el("span"); fb.innerHTML = ic("layers"); cv.insertBefore(fb, cv.firstChild); };
@@ -3396,150 +3343,63 @@ function parseApiResponse(raw) {
       function renderSettings() {
         var b = sheetBody, onoff = [[true, "On"], [false, "Off"]];
         b.innerHTML = "";
-        var sc = el("div", "stat-grid"), today = daily[dayKey()] || 0, strk = streakDays();
-        [[today, "Hari ini"], [strk, "Streak (hari)"], [seenSet.size, "Total dilihat"]].forEach(function (x) {
-          var t = el("div", "stat-tile"); t.innerHTML = '<b data-n="' + x[0] + '">0</b><span>' + esc(x[1]) + "</span>"; sc.appendChild(t);
-        });
-        b.appendChild(sc);
-        Array.prototype.forEach.call(sc.querySelectorAll("b"), function (nb) { // hitung naik dari 0
-          var to = Number(nb.getAttribute("data-n")), t0 = performance.now(), dur = 600;
-          (function tick(t) { var p = Math.min(1, (t - t0) / dur); nb.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))).toLocaleString(); if (p < 1) requestAnimationFrame(tick); })(t0);
-        });
+
         b.appendChild(el("div", "set-sec", "Pemutaran"));
-        b.appendChild(setRow("Auto-Next Video", "Otomatis lanjut post berikutnya saat video selesai", seg(onoff, !!S.autoNextVid, function (v) { S.autoNextVid = v; saveS(); var vid = zoomLayer.querySelector("video"); if (vid) vid.loop = !(autoEnabled || S.autoNextVid); })));
-        b.appendChild(setRow("Interval Auto", "Jeda antar post", seg([[2, "2s"], [3, "3s"], [5, "5s"], [8, "8s"], [12, "12s"], [20, "20s"]], S.interval, function (v) { S.interval = v; saveS(); if (autoEnabled && !isVideo()) resetAutoTimer(); })));
-        b.appendChild(setRow("Suara video", "Default saat video dibuka", seg([[true, "Mati"], [false, "Hidup"]], S.muted, function (v) { S.muted = v; saveS(); var vd = zoomLayer.querySelector("video"); if (vd) vd.muted = v; })));
+        b.appendChild(setRow("Auto-Next Video", "Lanjut otomatis saat video selesai", seg(onoff, !!S.autoNextVid, function (v) { S.autoNextVid = v; saveS(); var vid = zoomLayer.querySelector("video"); if (vid) vid.loop = !(autoEnabled || S.autoNextVid); })));
+        b.appendChild(setRow("Interval Auto", "Jeda slideshow antar post", seg([[2, "2s"], [3, "3s"], [5, "5s"], [8, "8s"], [12, "12s"]], S.interval, function (v) { S.interval = v; saveS(); if (autoEnabled && !isVideo()) resetAutoTimer(); })));
+        b.appendChild(setRow("Suara video", "Default saat dibuka", seg([[true, "Mati"], [false, "Hidup"]], S.muted, function (v) { S.muted = v; saveS(); var vd = zoomLayer.querySelector("video"); if (vd) vd.muted = v; })));
         b.appendChild(setRow("Kecepatan video", "Playback rate", seg([[0.5, "0.5×"], [1, "1×"], [1.5, "1.5×"], [2, "2×"]], S.speed, function (v) { S.speed = v; saveS(); var vd = zoomLayer.querySelector("video"); if (vd) { vd.defaultPlaybackRate = v; vd.playbackRate = v; } })));
-        b.appendChild(setRow("Lewati post kosong", "Loncat otomatis ID yang tidak ada", seg(onoff, S.skipMissing, function (v) { S.skipMissing = v; saveS(); })));
-        b.appendChild(setRow("Lewati yang sudah dilihat", "Saat menjelajah tag, langsung loncat ke post yang belum pernah dibuka", seg(onoff, !!S.skipSeen, function (v) { S.skipSeen = v; saveS(); })));
-        b.appendChild(el("div", "set-sec", "Tampilan"));
-        b.appendChild(setRow("Tampilan", "Muat utuh / penuhi layar", seg([["contain", "Muat"], ["cover", "Penuh"]], S.fit, function (v) { S.fit = v; saveS(); applyFit(); })));
-        b.appendChild(setRow("Pertahankan zoom", "Level zoom tetap saat pindah post", seg(onoff, S.keepZoom, function (v) { S.keepZoom = v; saveS(); })));
-        b.appendChild(setRow("Hemat data", "Pakai gambar kecil dulu", seg(onoff, S.saver, function (v) { S.saver = v; saveS(); invalidateCache(); })));
-        b.appendChild(setRow("Tandai sudah dilihat", "Redupkan & beri centang di grid", seg(onoff, S.markSeen !== false, function (v) { S.markSeen = v; saveS(); })));
-        b.appendChild(el("div", "set-sec", "Gestur"));
-        b.appendChild(setRow("Swipe samping", "Kanan: simpan ke playlist · Kiri: hapus dari playlist (rawan salah)", seg(onoff, !!S.hswipe, function (v) { S.hswipe = v; saveS(); })));
-        b.appendChild(setRow("Double-tap = Favorit", "Ketuk 2x menyimpan ke Favorit. Di video hanya bagian tengah; sisi kiri/kanan = loncat 10 dtk", seg(onoff, !!S.dblFav, function (v) { S.dblFav = v; saveS(); })));
-        b.appendChild(setRow("Scroll roda = pindah post", "Roda mouse / trackpad di layar post (desktop)", seg(onoff, !!S.wheelNav, function (v) { S.wheelNav = v; saveS(); })));
-        b.appendChild(el("div", "set-sec", "Umpan balik"));
-        b.appendChild(setRow("Getar (haptic)", "Getaran halus saat suka, simpan, dan geser", seg(onoff, S.haptic !== false, function (v) { S.haptic = v; saveS(); if (v) vibe(12); })));
-        b.appendChild(setRow("Efek suara", "Bunyi kecil saat suka, simpan, dan error", seg(onoff, !!S.sfx, function (v) { S.sfx = v; saveS(); if (v) sfx("like"); })));
-        b.appendChild(setRow("Tutup panel otomatis", "Popup koleksi menutup sendiri setelah menyimpan; tap area gelap atau geser turun untuk menutup panel", seg(onoff, S.autoClose !== false, function (v) { S.autoClose = v; saveS(); })));
-        b.appendChild(el("div", "set-sec", "Privasi & data"));
-        b.appendChild(setRow("Mode aman", "Sembunyikan post non-aman (berdasar rating)", seg(onoff, !!S.safeMode, function (v) { S.safeMode = v; saveS(); streamAhead = []; streamBehind = []; refreshBadges(); toast(v ? "Mode aman aktif" : "Mode aman mati", "ok"); })));
-        b.appendChild(setRow("Sembunyikan otomatis", "Tutup layar saat tab ditinggalkan", seg(onoff, !!S.autoPanic, function (v) { S.autoPanic = v; saveS(); })));
-        b.appendChild(setRow("Favorit otomatis offline", "Simpan salinan tiap kali menyukai post", seg(onoff, !!S.autoOffline, function (v) { S.autoOffline = v; saveS(); })));
+        b.appendChild(setRow("Lewati post kosong", "Loncat ID yang tidak ada", seg(onoff, S.skipMissing, function (v) { S.skipMissing = v; saveS(); })));
+        b.appendChild(setRow("Lewati sudah dilihat", "Skip post lama saat jelajah tag", seg(onoff, !!S.skipSeen, function (v) { S.skipSeen = v; saveS(); })));
+
+        b.appendChild(el("div", "set-sec", "Tampilan & Gestur"));
+        b.appendChild(setRow("Mode layar", "Muat utuh / penuhi layar", seg([["contain", "Muat"], ["cover", "Penuh"]], S.fit, function (v) { S.fit = v; saveS(); applyFit(); })));
+        b.appendChild(setRow("Pertahankan zoom", "Level zoom tetap saat pindah", seg(onoff, S.keepZoom, function (v) { S.keepZoom = v; saveS(); })));
+        b.appendChild(setRow("Hemat data", "Prioritaskan gambar ringan", seg(onoff, S.saver, function (v) { S.saver = v; saveS(); invalidateCache(); })));
+        b.appendChild(setRow("Tandai dilihat", "Redupkan thumbnail di grid", seg(onoff, S.markSeen !== false, function (v) { S.markSeen = v; saveS(); })));
+        b.appendChild(setRow("Swipe samping", "Kanan simpan · kiri hapus", seg(onoff, !!S.hswipe, function (v) { S.hswipe = v; saveS(); })));
+        b.appendChild(setRow("Double-tap Favorit", "Ketuk 2× tengah untuk Suka", seg(onoff, !!S.dblFav, function (v) { S.dblFav = v; saveS(); })));
+        b.appendChild(setRow("Scroll roda (PC)", "Pindah post dengan scroll", seg(onoff, !!S.wheelNav, function (v) { S.wheelNav = v; saveS(); })));
+        b.appendChild(setRow("Getar (haptic)", "Umpan balik getar sentuhan", seg(onoff, S.haptic !== false, function (v) { S.haptic = v; saveS(); if (v) vibe(12); })));
+
+        b.appendChild(el("div", "set-sec", "Privasi"));
+        b.appendChild(setRow("Mode aman", "Sembunyikan konten non-aman", seg(onoff, !!S.safeMode, function (v) { S.safeMode = v; saveS(); streamAhead = []; streamBehind = []; refreshBadges(); toast(v ? "Mode aman aktif" : "Mode aman mati", "ok"); })));
+        b.appendChild(setRow("Sembunyikan otomatis", "Tutup layar saat pindah tab", seg(onoff, !!S.autoPanic, function (v) { S.autoPanic = v; saveS(); })));
+        b.appendChild(setRow("Favorit otomatis offline", "Simpan salinan saat Suka", seg(onoff, !!S.autoOffline, function (v) { S.autoOffline = v; saveS(); })));
+
+        var pinBtn = hasPin()
+          ? ipill("trash", "Hapus PIN", "dng", function () { lsSet("pe_pin", ""); toast("PIN dihapus", "ok"); renderSettings(); })
+          : ipill("edit", "Atur PIN", "", setPinDialog);
+        b.appendChild(setRow("Kunci PIN", hasPin() ? "Aktif saat aplikasi dibuka" : "Ketuk layar gelap 3× untuk buka", pinBtn));
 
         var sBox = el("div", "storage-card");
-        var sTitle = el("div", "storage-title", "Pengelola Penyimpanan & Cache");
-        sBox.appendChild(sTitle);
-
-        var lsBytes = 0;
-        try {
-          for (var k in localStorage) {
-            if (localStorage.hasOwnProperty(k)) {
-              lsBytes += (localStorage[k].length + k.length) * 2;
-            }
-          }
-        } catch (e) { }
-        var lsKb = (lsBytes / 1024).toFixed(1);
-
-        // Count items for display
-        var _plCount = playlists.length;
-        var _plPosts = playlists.reduce(function(a,p){ return a+(p.postIds?p.postIds.length:0); },0);
-        var _histCount = hist.length;
-        var _blCount = (typeof blacklistTags !== "undefined" && Array.isArray(blacklistTags)) ? blacklistTags.length : 0;
-        var _alphaCacheLetters = Object.keys(alphaTagCache||{}).length;
-        var _alphaCacheTotal = Object.keys(alphaTagCache||{}).reduce(function(a,k){ return a+((alphaTagCache[k]||[]).length); },0);
-
+        sBox.appendChild(el("div", "storage-title", "Data & Cache"));
+        var plPosts = playlists.reduce(function (a, p) { return a + (p.postIds ? p.postIds.length : 0); }, 0);
         var sStats = el("div", "storage-stats");
         sStats.innerHTML =
-          '<div class="storage-row"><b>LocalStorage</b><span>' + lsKb + ' KB</span></div>' +
-          '<div class="storage-row"><b>Riwayat Post</b><span>' + _histCount + ' post</span></div>' +
-          '<div class="storage-row"><b>Playlist</b><span>' + _plCount + ' playlist &middot; ' + _plPosts + ' post tersimpan</span></div>' +
-          '<div class="storage-row"><b>Blacklist</b><span>' + _blCount + ' tag</span></div>' +
-          '<div class="storage-row"><b>Cache RAM (meta/gambar)</b><span>' + cache.size + ' / ' + MAX_CACHE + ' post</span></div>' +
-          '<div class="storage-row"><b>Cache Tag Alfabet</b><span>' + _alphaCacheLetters + ' huruf &middot; ' + _alphaCacheTotal + ' tag</span></div>' +
-          '<div class="storage-row"><b>Cache Disk Browser</b><span id="storageQuotaVal">Memeriksa...</span></div>';
+          '<div class="storage-row"><b>Koleksi &amp; Riwayat</b><span>' + playlists.length + ' playlist (' + plPosts + ') · ' + hist.length + ' riwayat</span></div>' +
+          '<div class="storage-row"><b>Dilihat &amp; Offline</b><span>' + seenSet.size + ' dilihat · ' + offIds.size + ' offline</span></div>' +
+          '<div class="storage-row"><b>Cache RAM</b><span>' + cache.size + ' / ' + MAX_CACHE + ' post</span></div>';
         sBox.appendChild(sStats);
 
-        if (navigator.storage && navigator.storage.estimate) {
-          navigator.storage.estimate().then(function (est) {
-            var qRow = $("storageQuotaVal");
-            if (qRow && est.usage !== undefined) {
-              var mb = (est.usage / (1024 * 1024)).toFixed(1);
-              qRow.textContent = mb + " MB";
-            }
-          }).catch(function () { });
-        }
-
-        var sActs = el("div", "arow");
-        sActs.style.marginTop = "6px";
-        sActs.appendChild(ipill("refresh", "Bersihkan Cache", "pri", function () {
-          invalidateCache();
-          clearQueued();
-          toast("Cache RAM dibersihkan", "ok");
-          renderSettings();
-        }));
-        sActs.appendChild(ipill("tag", "Hapus Cache Tag", "", function () {
-          alphaTagCache = {};
-          alphaDeepFetched = {};
+        var acts = el("div", "arow");
+        acts.appendChild(ipill("refresh", "Bersihkan Cache", "pri", function () {
+          invalidateCache(); clearQueued();
+          alphaTagCache = {}; alphaDeepFetched = {};
           lsSet("darknight_alpha_cache2", "{}"); lsSet("darknight_tagtypes", "{}");
-          toast("Cache tag dibersihkan", "ok");
-          renderSettings();
+          toast("Cache dibersihkan", "ok"); renderSettings();
         }));
-        sBox.appendChild(sActs);
-        b.appendChild(sBox);
-
-        b.appendChild(securityCard());
-        b.appendChild(dataCard());
-        b.appendChild(offlineCard());
-
-        var gRow = el("div", "arow"); gRow.style.marginTop = "8px";
-        gRow.appendChild(ipill("book", "Buka Panduan", "pri", openGuide));
-        b.appendChild(gRow);
-      }
-      function securityCard() {
-        var box = el("div", "storage-card");
-        box.appendChild(el("div", "storage-title", "Privasi & Keamanan"));
-        var info = el("div", "storage-stats");
-        info.innerHTML = "<div>Tombol mata di bilah atas (atau tombol <b>`</b> di keyboard) langsung menutup layar. " +
-          (hasPin() ? "PIN aktif: layar terkunci saat aplikasi dibuka." : "Tanpa PIN, ketuk layar gelap 3× untuk membuka.") + "</div>";
-        box.appendChild(info);
-        var acts = el("div", "arow"); acts.style.marginTop = "6px";
-        acts.appendChild(ipill("eyeOff", "Sembunyikan sekarang", "pri", function () { closeSheet(); panicOn(); }));
-        if (hasPin()) acts.appendChild(ipill("trash", "Hapus PIN", "dng", function () { lsSet("pe_pin", ""); toast("PIN dihapus", "ok"); renderSettings(); }));
-        else acts.appendChild(ipill("edit", "Atur PIN", "", setPinDialog));
-        box.appendChild(acts);
-        return box;
-      }
-      function dataCard() {
-        var box = el("div", "storage-card");
-        box.appendChild(el("div", "storage-title", "Cadangan Data"));
-        var info = el("div", "storage-stats");
-        info.innerHTML = "<div>Cadangan lengkap berisi playlist, blacklist, riwayat, checkpoint tag, tanda sudah dilihat, dan setelan (PIN tidak ikut).</div>" +
-          '<div class="storage-row"><b>Post sudah dilihat</b><span>' + seenSet.size + "</span></div>";
-        box.appendChild(info);
-        var acts = el("div", "arow"); acts.style.marginTop = "6px";
-        acts.appendChild(ipill("upload", "Ekspor semua", "pri", exportAll));
+        acts.appendChild(ipill("upload", "Ekspor", "", exportAll));
         acts.appendChild(ipill("download", "Impor", "", function () { $("importFile").click(); }));
-        acts.appendChild(ipill("eye", "Reset tanda dilihat", "", function () { seenSet.clear(); saveSeen(); toast("Tanda dilihat direset", "ok"); renderSettings(); }));
-        box.appendChild(acts);
-        return box;
-      }
-      function offlineCard() {
-        var box = el("div", "storage-card");
-        box.appendChild(el("div", "storage-title", "Offline"));
-        var info = el("div", "storage-stats");
-        info.innerHTML = '<div class="storage-row"><b>Post tersimpan offline</b><span>' + offIds.size + "</span></div>" +
-          "<div>Simpan dari menu Detail (satu post) atau tombol Offline di playlist. Agar halaman aplikasi sendiri bisa dibuka tanpa sinyal, service worker (sw.js) harus meng-cache file aplikasi.</div>";
-        box.appendChild(info);
-        var acts = el("div", "arow"); acts.style.marginTop = "6px";
-        acts.appendChild(ipill("trash", "Hapus semua offline", "dng", function () {
-          dialog("Hapus <b>" + offIds.size + "</b> salinan offline?", { ok: "Hapus", danger: true }, function () { clearOffline().then(function () { toast("Salinan offline dihapus", "ok"); renderSettings(); }); });
-        }));
-        box.appendChild(acts);
-        return box;
+        acts.appendChild(ipill("eye", "Reset dilihat", "", function () { seenSet.clear(); saveSeen(); toast("Tanda dilihat direset", "ok"); renderSettings(); }));
+        if (offIds.size) {
+          acts.appendChild(ipill("trash", "Hapus offline", "dng", function () {
+            dialog("Hapus <b>" + offIds.size + "</b> salinan offline?", { ok: "Hapus", danger: true }, function () { clearOffline().then(function () { toast("Offline dihapus", "ok"); renderSettings(); }); });
+          }));
+        }
+        acts.appendChild(ipill("book", "Panduan", "", openGuide));
+        sBox.appendChild(acts);
+        b.appendChild(sBox);
       }
       function newPlaylist() {
         dialog("Nama playlist baru", { input: true, ok: "Buat" }, function (v) {
@@ -3565,10 +3425,6 @@ function parseApiResponse(raw) {
           if (activePlaylistId === id) exitPlaylist();
           plView = "list"; plDetailId = null; resetSel(); renderSheet(); refreshBtns(); undoable("Playlist dihapus", snap);
         });
-      }
-      function exportPlaylists() {
-        saveBlob(new Blob([JSON.stringify({ v: 1, playlists: playlists }, null, 2)], { type: "application/json" }), "post-explorer-playlists.json");
-        toast("Playlist diekspor", "ok");
       }
       function mergePlaylists(arr) {
         var added = 0;
@@ -3932,12 +3788,11 @@ function parseApiResponse(raw) {
           ["newest", "fhSortNewest"],
           ["hot", "fhSortHot"],
           ["popular", "fhSortPopular"],
-          ["views", "fhSortViews"],
           ["oldest", "fhSortOldest"]
         ].forEach(function (p) {
           var x = $(p[1]);
           if (x) {
-            var active = (tagSortMode === p[0]) || (p[0] === "popular" && tagSortMode === "top");
+            var active = (tagSortMode === p[0]) || (p[0] === "popular" && (tagSortMode === "top" || tagSortMode === "views"));
             x.classList.toggle("on", active);
           }
         });
@@ -4076,22 +3931,8 @@ function parseApiResponse(raw) {
       });
       window.addEventListener("pagehide", function () { flushCheckpoint(); saveSeen(); tmFlush(); persist(); saveSession(); });
 
-      // ===== Feedback sentuhan: ripple di semua tombol =====
-      document.addEventListener("pointerdown", function (e) {
-        var b = e.target && e.target.closest ? e.target.closest("button, .pli, .trow, .card") : null;
-        if (!b || b.disabled || b.id === "panicBtn") return;
-        var r = b.getBoundingClientRect(), sz = Math.max(r.width, r.height) * 2;
-        var d = document.createElement("span");
-        d.className = "ripple";
-        d.style.cssText = "width:" + sz + "px;height:" + sz + "px;left:" + (e.clientX - r.left - sz / 2) + "px;top:" + (e.clientY - r.top - sz / 2) + "px";
-        if (getComputedStyle(b).position === "static") b.classList.add("rip-host");
-        b.classList.add("rip-clip");
-        b.appendChild(d);
-        setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 600);
-      }, { passive: true });
-
       // ===== Auto-tutup panel: tap area gelap + geser turun =====
-      sheetBackdrop.addEventListener("click", function () { if (S.autoClose !== false) closeSheet(); });
+      sheetBackdrop.addEventListener("click", closeSheet);
       (function sheetDrag() {
         var y0 = 0, dy = 0, drag = false, lastY = 0, lastT = 0, vel = 0;
         var grab = sheet.querySelector(".grab"), shead = sheet.querySelector(".shead");
