@@ -56,11 +56,14 @@
         share: '<path d="M12 16V4M7.5 8.5L12 4l4.5 4.5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
         book: '<path d="M4 5a2 2 0 0 1 2-2h5v16H6a2 2 0 0 0-2 2z"/><path d="M20 5a2 2 0 0 0-2-2h-5v16h5a2 2 0 0 1 2 2z"/>',
         refresh: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 4v3h-3M6 20v-3h3"/>',
-        eyeOff: '<path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c7 0 11 6 11 6a17.6 17.6 0 0 1-3.2 3.7M6.7 6.7C3.7 8.4 1 12 1 12s4 6 11 6c1.5 0 2.9-.3 4.1-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'
+        eyeOff: '<path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c7 0 11 6 11 6a17.6 17.6 0 0 1-3.2 3.7M6.7 6.7C3.7 8.4 1 12 1 12s4 6 11 6c1.5 0 2.9-.3 4.1-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+        bookmark: '<path d="M6 3.5A1.5 1.5 0 0 1 7.5 2h9A1.5 1.5 0 0 1 18 3.5V21l-6-4-6 4z"/>'
       };
       function ic(n) {
-        var p = ICONS[n === "heartfill" ? "heart" : n] || "";
-        return '<svg class="ic' + (n === "heartfill" ? " fill" : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
+        var fill = n === "heartfill" || n === "bookmarkfill";
+        var key = n === "heartfill" ? "heart" : (n === "bookmarkfill" ? "bookmark" : n);
+        var p = ICONS[key] || "";
+        return '<svg class="ic' + (fill ? " fill" : "") + '" viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>';
       }
       function paintIcons(root) {
         var list = (root || document).querySelectorAll("[data-ic]");
@@ -211,7 +214,7 @@
           };
           toastEl.appendChild(ab);
         }
-        clearTimeout(toastT); var dur = action ? 5000 : 1700; toastT = setTimeout(function () { toastEl.classList.remove("show"); }, dur);
+        clearTimeout(toastT); var dur = action ? 4000 : 1250; toastT = setTimeout(function () { toastEl.classList.remove("show"); }, dur);
       }
       function pulse() { }
       function sfx() { }
@@ -914,11 +917,16 @@ function parseApiResponse(raw) {
       }
 
       function refreshBtns() {
-        var any = false, fav = false;
-        playlists.forEach(function (p) { if (isIn(p, current)) { any = true; if (p.id === "pl_fav") fav = true; } });
+        var saved = false, fav = false;
+        playlists.forEach(function (p) {
+          if (isIn(p, current)) {
+            if (p.id === "pl_fav") fav = true;
+            else saved = true;
+          }
+        });
         var plActBtn = $("plBtnAction"), plActIco = $("plIcoAction");
-        if (plActBtn) plActBtn.classList.toggle("on", any);
-        if (plActIco) plActIco.innerHTML = ic(any ? "check" : "plus");
+        if (plActBtn) plActBtn.classList.toggle("on", saved);
+        if (plActIco) plActIco.innerHTML = ic(saved ? "bookmarkfill" : "bookmark");
         $("favBtn").classList.toggle("on", fav); $("favIco").innerHTML = ic(fav ? "heartfill" : "heart"); refreshBadges();
         idTag.textContent = "#" + current;
       }

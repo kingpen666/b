@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pe-cache-v16';
+const CACHE_NAME = 'pe-cache-v17';
 const STATIC_ASSETS = [
   './',
   './index.html',
