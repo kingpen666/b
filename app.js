@@ -170,7 +170,7 @@
       var activeTag = null, tagPosts = [], tagCursor = null, tagLoading = false, tagHasMore = true;
       var selectedTags = [], activeTagsDetail = [];
       var tagSet = new Set(), playCfg = null;
-      var bPosts = [], bSet = new Set(), bTags = [], bCursor = 0, bHasMore = true, bLoading = false, bToken = 0;
+      var bPosts = [], bSet = new Set(), bTags = [], bCursor = 0, bHasMore = true, bLoading = false, bToken = 0, bSkippedSeen = 0;
       var PAGE = 40, HOT_WINDOW = 150000, QLIMIT = 4;
       var streamAhead = [], streamBehind = [];
       var tagSortMode = "newest";
@@ -503,7 +503,10 @@ function parseApiResponse(raw) {
         var out = [], offs = [1, -1, 2, 3, 4, -2], ord = activeOrder();
         if (ord) {
           var i = ord.indexOf(id); if (i < 0) return out;
-          offs.forEach(function (o) { var j = i + o; if (j >= 0 && j < ord.length) out.push(ord[j]); });
+          offs.forEach(function (o) {
+            var j = i + o;
+            if (j >= 0 && j < ord.length && !(activeTag && S.skipSeen && seenSet.has(ord[j]))) out.push(ord[j]);
+          });
         } else offs.forEach(function (o) { out.push(id + o); });
         return out;
       }
@@ -1197,18 +1200,29 @@ function parseApiResponse(raw) {
           var idx = ord.indexOf(current); if (idx < 0) idx = 0;
           var ni = idx + step;
           if (activeTag) {
-            var cfgB = currentCfg(), skipped = 0;
-            while (ni >= 0 && ni < ord.length && skipped < 30 && (isBlockedPost(postMetaCache.get(ord[ni]), cfgB) || (S.skipSeen && seenSet.has(ord[ni])))) { ni += step; skipped++; }
+            var cfgB = currentCfg();
+            while (ni >= 0 && ni < ord.length && (isBlockedPost(postMetaCache.get(ord[ni]), cfgB) || (S.skipSeen && seenSet.has(ord[ni])))) { ni += step; }
           }
           if (activeTag && ni >= ord.length - 3 && tagHasMore && !tagLoading) {
             loadMoreTagPosts();
           }
           if (activeTag && step > 0 && ni >= ord.length && (tagHasMore || tagLoading)) {
-            toast("Memuat post berikutnya…");
-            return false;
+            if (changeBusy) return false;
+            changeBusy = true;
+            try {
+              toast("Mencari post baru…");
+              var guardMore = 0;
+              while (ni >= ord.length && (tagHasMore || tagLoading) && guardMore++ < 4) {
+                if (tagLoading) { await sleep(160); }
+                else { await loadMoreTagPosts(); }
+                ord = activeOrder() || [];
+                var cfgB2 = currentCfg();
+                while (ni < ord.length && (isBlockedPost(postMetaCache.get(ord[ni]), cfgB2) || (S.skipSeen && seenSet.has(ord[ni])))) { ni += step; }
+              }
+            } finally { changeBusy = false; }
           }
           if (ni >= ord.length && autoEnabled) ni = 0;
-          if (ni < 0 || ni >= ord.length) { toast(step > 0 ? "Playlist selesai" : "Awal playlist"); return false; }
+          if (ni < 0 || ni >= ord.length) { toast(step > 0 ? (S.skipSeen && activeTag ? "Semua post sudah dilihat" : "Playlist selesai") : "Awal playlist"); return false; }
           loadPost(ord[ni], step); return true;
         }
 
@@ -2081,6 +2095,11 @@ function parseApiResponse(raw) {
           }
         }
         var ord = activeOrder(), target = (startId && tagSet.has(startId)) ? startId : ord[0];
+        if (!startId && S.skipSeen) {
+          for (var si = 0; si < ord.length; si++) {
+            if (!seenSet.has(ord[si])) { target = ord[si]; break; }
+          }
+        }
         if (!activeTagsDetail.length) {
           activeTag = tagSortMode === "hot" ? "Hot" : (tagSortMode === "popular" || tagSortMode === "top" || tagSortMode === "views" ? "Top Rated" : (tagSortMode === "oldest" ? "Terlama" : "Terbaru"));
         }
@@ -2463,19 +2482,21 @@ function parseApiResponse(raw) {
       async function loadTagDetail(tags, reset) {
         if (Array.isArray(tags)) bTags = tags.slice();
         else if (typeof tags === "string") bTags = [tags];
-        if (reset) { ++bToken; bPosts = []; bSet = new Set(); bCursor = 0; bHasMore = true; bLoading = false; }
+        if (reset) { ++bToken; bPosts = []; bSet = new Set(); bCursor = 0; bHasMore = true; bLoading = false; bSkippedSeen = 0; }
         if (!bHasMore || bLoading) return;
-        var myTok = bToken, myTags = bTags.slice(), cfg = currentCfg();
+        var myTok = bToken, myTags = bTags.slice(), cfg = currentCfg(), maxTries = S.skipSeen ? 6 : 4;
         bLoading = true;
         rerender();
         try {
           var added = 0, tries = 0;
-          while (bHasMore && added < 20 && tries++ < 4) {
+          while (bHasMore && added < 20 && tries++ < maxTries) {
             var res = await fetchTagPage(myTags, bCursor, cfg);
             if (myTok !== bToken) return;
             res.kept.forEach(function (item) {
               var n = Number(item.id);
-              if (!bSet.has(n)) { bSet.add(n); bPosts.push(n); added++; }
+              if (bSet.has(n)) return;
+              if (S.skipSeen && seenSet.has(n)) { bSkippedSeen++; return; }
+              bSet.add(n); bPosts.push(n); added++;
             });
             bCursor += 1;
             if (res.raw.length < PAGE) bHasMore = false;
@@ -2490,16 +2511,18 @@ function parseApiResponse(raw) {
       // Memuat halaman berikutnya ke state PUTAR (dipanggil saat hampir habis di mode tag)
       async function loadMoreTagPosts() {
         if (!activeTag || tagLoading || !tagHasMore) return;
-        var myTok = tagRequestToken, tags = activeTagsDetail.slice(), cfg = playCfg || currentCfg();
+        var myTok = tagRequestToken, tags = activeTagsDetail.slice(), cfg = playCfg || currentCfg(), maxTries = S.skipSeen ? 6 : 4;
         tagLoading = true;
         try {
           var added = 0, tries = 0;
-          while (tagHasMore && added < 20 && tries++ < 4) {
+          while (tagHasMore && added < 20 && tries++ < maxTries) {
             var res = await fetchTagPage(tags, tagCursor || 0, cfg);
             if (myTok !== tagRequestToken) return;
             res.kept.forEach(function (item) {
               var n = Number(item.id);
-              if (!tagSet.has(n)) { tagSet.add(n); tagPosts.push(n); added++; }
+              if (tagSet.has(n)) return;
+              if (S.skipSeen && seenSet.has(n)) return;
+              tagSet.add(n); tagPosts.push(n); added++;
             });
             tagCursor = (tagCursor || 0) + 1;
             if (res.raw.length < PAGE) tagHasMore = false;
@@ -2548,6 +2571,7 @@ function parseApiResponse(raw) {
         if (S.safeMode) a.push("Mode aman");
         if (tagTypeFilter === 1) a.push("Video"); else if (tagTypeFilter === 0) a.push("Gambar");
         if (S.filterAi) a.push("Tanpa AI");
+        if (S.skipSeen) a.push("Belum dilihat");
         if (blacklistTags.length) a.push(blacklistTags.length + " tag disembunyikan");
         return a;
       }
@@ -2987,7 +3011,8 @@ function parseApiResponse(raw) {
         var head = el("div", "tdhead");
         head.appendChild(el("div", "tdtitle", titleStr));
         var sm = filterSummary();
-        head.appendChild(el("div", "tdsub", bPosts.length + (bHasMore ? "+" : "") + " post" + (sm.length ? " · " + sm.join(" · ") : "")));
+        var skipTxt = (S.skipSeen && bSkippedSeen > 0) ? (" · " + bSkippedSeen + " dilihat dilewati") : "";
+        head.appendChild(el("div", "tdsub", bPosts.length + (bHasMore ? "+" : "") + " post" + skipTxt + (sm.length ? " · " + sm.join(" · ") : "")));
         b.appendChild(head);
 
         var row = el("div", "arow");
@@ -3008,6 +3033,11 @@ function parseApiResponse(raw) {
           row.appendChild(ipill("play", "Putar semua", "pri", function () { startTag(tagsNow, null, false); }));
         }
         row.appendChild(ipill("shuffle", "Acak", "", function () { startTag(tagsNow, null, true); }));
+        row.appendChild(ipill(S.skipSeen ? "eyeOff" : "eye", S.skipSeen ? "Belum dilihat" : "Skip dilihat", S.skipSeen ? "pri" : "", function () {
+          S.skipSeen = !S.skipSeen; saveS(); refreshBadges();
+          toast(S.skipSeen ? "Melewati post yang sudah dilihat" : "Menampilkan semua post", "ok");
+          loadTagDetail(bTags.slice(), true);
+        }));
         row.appendChild(ipill("filter", "Filter", "", function () { openFilterHub(); }));
         row.appendChild(ipill("plus", "Ke playlist", "", function () {
           dialog("Simpan <b>" + bPosts.length + "</b> post yang dimuat ke playlist?", { ok: "Simpan" }, function () { saveTagAsPlaylist(titleStr); });
@@ -3016,7 +3046,7 @@ function parseApiResponse(raw) {
 
         var grid = el("div", "grid");
         b.appendChild(grid);
-        if (!bPosts.length && !bLoading) grid.appendChild(el("div", "empty", "Tidak ada post yang cocok. Coba ubah Filter atau tag."));
+        if (!bPosts.length && !bLoading) grid.appendChild(el("div", "empty", S.skipSeen && bSkippedSeen > 0 ? ("Semua post yang dimuat sudah dilihat (" + bSkippedSeen + " dilewati). Tap Muat lagi atau matikan Skip dilihat.") : "Tidak ada post yang cocok. Coba ubah Filter atau tag."));
         var tdThumbs = {};
         var pb = el("div", "pickbar"); pb.style.display = "none";
         function showPick(id) {
@@ -3037,10 +3067,10 @@ function parseApiResponse(raw) {
           grid.appendChild(th);
         });
         if (bLoading) grid.appendChild(el("div", "empty", "Memuat post…"));
-        else if (bHasMore && bPosts.length > 0) {
+        else if (bHasMore && (bPosts.length > 0 || bSkippedSeen > 0)) {
           var mb = pill("Muat lagi", "more", function () { loadTagDetail(bTags, false); });
           grid.appendChild(mb);
-          autoMore(mb);
+          if (bPosts.length > 0) autoMore(mb);
         }
         b.appendChild(pb);
         if (tdPick && bSet.has(tdPick)) showPick(tdPick); else tdPick = null;
@@ -3809,6 +3839,7 @@ function parseApiResponse(raw) {
           var x = $(p[1]); if (x) x.classList.toggle("on", tf === p[0]);
         });
         var ai = $("fhAiBtn"); if (ai) ai.classList.toggle("on", !!S.filterAi);
+        var sk = $("fhSkipSeenBtn"); if (sk) sk.classList.toggle("on", !!S.skipSeen);
 
         if (fhActiveTagChips) {
           fhActiveTagChips.innerHTML = "";
@@ -3825,6 +3856,7 @@ function parseApiResponse(raw) {
       function setHubSort(mode) { tagSortMode = mode; renderFilterHub(); refreshBadges(); if ($("tagFsum")) renderTagFsum(); }
       function setHubType(v) { tagTypeFilter = v; renderFilterHub(); refreshBadges(); if ($("tagFsum")) renderTagFsum(); }
       function toggleHubAi() { S.filterAi = !S.filterAi; saveS(); renderFilterHub(); refreshBadges(); if ($("tagFsum")) renderTagFsum(); }
+      function toggleHubSkipSeen() { S.skipSeen = !S.skipSeen; saveS(); renderFilterHub(); refreshBadges(); if ($("tagFsum")) renderTagFsum(); }
       function pickTags() { hubReturn = null; hideFilterHub(); openSheet("tags"); }
       function pickBlockTags() { hubReturn = null; hideFilterHub(); openSheet("tags", "block"); }
 
@@ -3849,7 +3881,7 @@ function parseApiResponse(raw) {
 
       function resetFilter() {
         tagSortMode = "newest"; tagTypeFilter = null; selectedTags = []; blacklistTags = []; saveBlacklist();
-        S.filterAi = false; saveS();
+        S.filterAi = false; S.skipSeen = false; saveS();
         syncTagUI(); renderFilterHub(); toast("Filter diatur ulang", "ok");
       }
 
@@ -4176,7 +4208,7 @@ function parseApiResponse(raw) {
         download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
         getSelectedTags: function () { return selectedTags; }, getBlacklistTags: function () { return blacklistTags; },
         dlgYes: dlgYes, dlgNo: dlgNo, leavePlaylist: leavePlaylist, goToInput: goToInput, openGuide: openGuide, closeGuide: closeGuide,
-        toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi,
+        toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi, toggleHubSkipSeen: toggleHubSkipSeen,
         addHubTag: addHubTag, addHubBlockTag: addHubBlockTag,
         toggleSound: toggleSound, toggleGrid: toggleGrid, panic: panicOn, closeAll: closeAll, navTo: navTo
       };
