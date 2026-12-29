@@ -1869,6 +1869,29 @@ function parseApiResponse(raw) {
       }
 
       // ===== Komentar post (dimuat hanya saat diminta) =====
+      // Rule34 tidak punya data balasan: diambil dari [quote]nama said: ...[/quote] dan @nama di isi komentar
+      function renderCommentBody(host, text) {
+        var stack = [host];
+        String(text).split(/(\[quote\]|\[\/quote\])/i).forEach(function (part) {
+          var tag = part.toLowerCase(), top = stack[stack.length - 1];
+          if (tag === "[quote]") {
+            var q = el("div", "cm-quote");
+            top.appendChild(q); stack.push(q); return;
+          }
+          if (tag === "[/quote]") { if (stack.length > 1) stack.pop(); return; }
+          part = part.trim(); if (!part) return;
+          if (stack.length > 1 && !top.firstChild) {
+            var m = part.match(/^([^\n]{1,40}?)\s+said:\s*/i);
+            top.appendChild(el("div", "cm-to", m ? "↩ Membalas " + m[1] : "↩ Kutipan"));
+            if (m) part = part.slice(m[0].length);
+          }
+          var line = el("div", "cm-text");
+          part.split(/(@[\w.\-]+)/).forEach(function (s) {
+            if (s) line.appendChild(/^@[\w.\-]+$/.test(s) ? el("span", "cm-at", s) : document.createTextNode(s));
+          });
+          top.appendChild(line);
+        });
+      }
       function setupComments(box, id, infoToken) {
         box.innerHTML = "";
         box.appendChild(el("div", "infotag-title", "Komentar"));
@@ -1891,7 +1914,9 @@ function parseApiResponse(raw) {
               head.appendChild(el("b", "", c.creator || "Anonim"));
               if (c.created_at) head.appendChild(el("span", "", c.created_at));
               row.appendChild(head);
-              row.appendChild(el("div", "cm-body", c.body)); // textContent: aman dari HTML/script
+              var body = el("div", "cm-body");
+              renderCommentBody(body, c.body); // hanya node teks: aman dari HTML/script
+              row.appendChild(body);
               list.appendChild(row);
             });
           }).catch(function () {
