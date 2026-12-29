@@ -316,9 +316,9 @@ var PE = (function () {
   // Array kosong berarti benar-benar tidak ada hasil.
   var rateLimitedUntil = 0, rateLimitStrikes = 0, inflightApi = new Map();
   var apiRespCache = new Map(), API_CACHE_TTL = 45000, API_CACHE_MAX = 200;
-  var tierCooldown = {}, preferredTierKey = null;
+  var tierCooldown = {}, tierLastReason = {}, preferredTierKey = null;
   var apiQueue = [], apiActive = 0, apiLastStart = 0, apiPumpTimer = null;
-  var API_MAX_CONC = 2, API_MIN_GAP = 220;
+  var API_MAX_CONC = 1, API_MIN_GAP = 400;
 
   function parseRetryAfter(res) {
     try {
@@ -424,16 +424,21 @@ var PE = (function () {
         if (cached2 !== null) return cached2;
       }
       var tiers = buildApiTiers(qs);
-      var sawR34429 = false, retryAfterMs = 0, triedAny = false;
+      var sawR34429 = false, retryAfterMs = 0, triedAny = false, reasons = [];
       var nowTs = Date.now();
       for (var i = 0; i < tiers.length; i++) {
         var tier = tiers[i];
-        if ((tierCooldown[tier.key] || 0) > nowTs) continue;
+        if ((tierCooldown[tier.key] || 0) > nowTs) {
+          reasons.push(tier.key + ":cooldown(" + (tierLastReason[tier.key] || "err") + ")");
+          continue;
+        }
         triedAny = true;
         try {
           var res = await fetchT(tier.url, tier.ms);
           if (res.status === 429) {
             var ra = parseRetryAfter(res);
+            tierLastReason[tier.key] = "429";
+            reasons.push(tier.key + ":429");
             if (tier.isPublicProxy) {
               // Cooldown khusus proxy publik agar tidak mengunci seluruh aplikasi
               tierCooldown[tier.key] = Date.now() + Math.max(60000, ra);
@@ -446,6 +451,8 @@ var PE = (function () {
             continue;
           }
           if (!res.ok) {
+            tierLastReason[tier.key] = "HTTP_" + res.status;
+            reasons.push(tier.key + ":" + res.status);
             if (res.status >= 500 || res.status === 403) {
               tierCooldown[tier.key] = Date.now() + 15000;
             }
@@ -454,22 +461,37 @@ var PE = (function () {
           var parsed = parseApiResponse(await res.text());
           if (parsed) {
             rateLimitStrikes = 0;
+            delete tierCooldown[tier.key];
+            delete tierLastReason[tier.key];
             if (!tier.isPublicProxy) preferredTierKey = tier.key;
             if (!isRandom) apiCacheSet(qs, parsed);
             return parsed;
           }
+          tierLastReason[tier.key] = "bad_payload";
+          reasons.push(tier.key + ":bad_payload");
+          tierCooldown[tier.key] = Date.now() + (tier.isPublicProxy ? 30000 : 10000);
         } catch (e) {
           // CORS / timeout / network error -> cooldown singkat pada tier ini agar tidak diulang terus
+          var em = (e && e.name === "AbortError") ? "timeout" : "network/cors";
+          tierLastReason[tier.key] = em;
+          reasons.push(tier.key + ":" + em);
           tierCooldown[tier.key] = Date.now() + (tier.isPublicProxy ? 30000 : 12000);
         }
       }
-      if (sawR34429 || !triedAny) {
+      if (reasons.length) {
+        try { console.warn("[R34 API] gagal:", reasons.join(", ")); } catch (e) { }
+      }
+      if (sawR34429) {
         rateLimitStrikes = Math.min(rateLimitStrikes + 1, 4);
         var backoff = Math.max(retryAfterMs, Math.min(60000, 10000 * Math.pow(2, rateLimitStrikes - 1)));
         rateLimitedUntil = Date.now() + backoff;
         throw new Error("HTTP 429");
       }
-      throw new Error("Gagal mengambil data dari Rule34 API");
+      var has429Cooldown = !triedAny && tiers.some(function (t) { return !t.isPublicProxy && tierLastReason[t.key] === "429" && (tierCooldown[t.key] || 0) > nowTs; });
+      if (has429Cooldown) {
+        throw new Error("HTTP 429");
+      }
+      throw new Error("Gagal mengambil data dari Rule34 API" + (reasons.length ? " (" + reasons.join(", ") + ")" : ""));
     }, highPrio);
     inflightApi.set(qs, p);
     p.finally(function () { inflightApi.delete(qs); });
@@ -2813,12 +2835,13 @@ var PE = (function () {
     tg.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(taste, t)) s += taste[t] * tasteBoost(t); });
     return s / Math.sqrt(tg.length || 1);
   }
-  // Maksimal 4 request untuk sekitar 30 post
+  // Maksimal 3 request untuk sekitar 30 post
   async function forYouBatch(skip) {
-    var cfg = currentCfg(), picks = shuffleArr(tasteTop()).slice(0, 3), extra = streamExtra(cfg, 2);
-    var liked = [], fresh = [], got = {}, errors = 0;
+    var cfg = currentCfg(), picks = shuffleArr(tasteTop()).slice(0, 2), extra = streamExtra(cfg, 2);
+    var liked = [], fresh = [], got = {}, errors = 0, lastErr = null;
     var queries = picks.map(function (t) { return [t, liked, 40]; }).concat([[null, fresh, 12]]);
     for (var i = 0; i < queries.length; i++) {
+      if (Date.now() < rateLimitedUntil) { errors++; lastErr = lastErr || new Error("HTTP 429"); break; }
       var q = (queries[i][0] ? [queries[i][0]] : []).concat("sort:random", extra).join(" ");
       try {
         var rows = await rule34ApiFetch({ page: "dapi", s: "post", q: "index", tags: q, limit: queries[i][2] });
@@ -2830,13 +2853,22 @@ var PE = (function () {
           var sc = tasteScore(po);
           if (sc >= 0) queries[i][1].push({ id: n, s: sc * (0.6 + Math.random() * 0.8) });
         });
-      } catch (e) { errors++; break; }
-      if (i + 1 < queries.length) await sleep(150);
+      } catch (e) {
+        errors++;
+        lastErr = e;
+        if (e && (e.message === "HTTP 429" || e.message === "Rate limited")) break;
+      }
+      if (i + 1 < queries.length) await sleep(350);
     }
     liked.sort(function (a, b) { return b.s - a.s; });
     var out = [];
     liked.slice(0, 25).forEach(function (x, i) { out.push(x.id); if (i % 5 === 4 && fresh.length) out.push(fresh.shift().id); });
-    if (!out.length && errors) throw new Error("Rate limit / jaringan, coba lagi sebentar");
+    if (!out.length && fresh.length) fresh.slice(0, 12).forEach(function (x) { out.push(x.id); });
+    if (!out.length && errors) {
+      var msg = lastErr && lastErr.message;
+      if (msg === "HTTP 429" || msg === "Rate limited") throw new Error("Rate limit aktif, coba lagi sebentar");
+      throw new Error(msg || "Jaringan bermasalah, coba lagi sebentar");
+    }
     return out;
   }
   async function startForYou() {
