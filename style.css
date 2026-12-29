@@ -785,3 +785,17 @@ body.fs .fs-exit { display: grid; }
   .feedtabs { flex: 1; }
   .toolmenu { left: 10px; right: auto; }
 }
+
+/* Filter & pencarian cepat di dalam playlist + preset chip */
+.pl-tools { display: flex; flex-direction: column; gap: 6px; margin: 2px 0 8px; }
+.pl-fbar { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 1px; }
+.pl-fbar::-webkit-scrollbar { display: none; }
+.pl-fbar button { flex: 0 0 auto; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--s2); color: var(--tx2); font-size: 11.5px; font-weight: 600; border: 1px solid var(--line); }
+.pl-fbar button.on { background: var(--tx); color: var(--bg); border-color: var(--tx); }
+.pl-search { width: 100%; height: 34px; padding: 0 12px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); color: var(--tx); font-size: 12.5px; outline: none; }
+.pl-search:focus { border-color: var(--line2); }
+.fh-preset { display: inline-flex; align-items: center; border-radius: 999px; background: var(--s2); border: 1px solid var(--line); overflow: hidden; }
+.fh-preset .p-run { height: 28px; padding: 0 8px 0 10px; font-size: 12px; font-weight: 600; color: var(--tx); }
+.fh-preset .p-del { height: 28px; width: 24px; display: inline-flex; align-items: center; justify-content: center; color: var(--tx3); }
+.fh-preset .p-del:hover { color: #f87171; }
+.fh-preset .ic { width: 12px; height: 12px; }

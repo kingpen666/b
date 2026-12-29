@@ -187,6 +187,13 @@ var PE = (function () {
   var tagView = "list", popularTagsCache = [], searchedTags = [], tagSearchTerm = "";
   var sheetTab = "playlist", plView = "list", plDetailId = null;
   var selMode = false, sel = {}, plShown = 120, sortAsc = true, selCountEl = null;
+  var plFilter = "all", plSearch = "", plFilterForId = null;
+  var filterPresets = (function () {
+    var a = jget("pe_presets", []);
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (x) { return x && typeof x.name === "string" && x.name.trim(); }).slice(0, 30);
+  })();
+  function savePresets() { jset("pe_presets", filterPresets); }
   var popupPostId = null, popupMode = "add", pickCb = null, pickExclude = null;
   var hist = (jget("pe_hist", []) || []).filter(validId).slice(0, 60);
   var vpos = new Map();
@@ -257,8 +264,11 @@ var PE = (function () {
     setTimeout(function () { URL.revokeObjectURL(u); }, 5000);
   }
 
-  var R34_API_KEY = "bebe222a50299520c4a08f2b0ad0d5e0194222fe80fe4d6e1b47efe8425470d9679a6ce79ccd3af2b9a983bfa0d7c194fad1d4b6bfb42ee5884f6d47611bf0c5";
-  var R34_USER_ID = "7058579";
+  var DEFAULT_R34_API_KEY = "bebe222a50299520c4a08f2b0ad0d5e0194222fe80fe4d6e1b47efe8425470d9679a6ce79ccd3af2b9a983bfa0d7c194fad1d4b6bfb42ee5884f6d47611bf0c5";
+  var DEFAULT_R34_USER_ID = "7058579";
+  function getR34Key() { var k = (lsGet("pe_r34_key") || "").trim(); return k || DEFAULT_R34_API_KEY; }
+  function getR34Uid() { var u = (lsGet("pe_r34_uid") || "").trim(); return u || DEFAULT_R34_USER_ID; }
+  function hasCustomR34Key() { return !!((lsGet("pe_r34_key") || "").trim() && (lsGet("pe_r34_uid") || "").trim()); }
 
   function parseApiResponse(raw) {
     if (!raw || !raw.trim()) return [];
@@ -406,8 +416,8 @@ var PE = (function () {
     delete params._xml;
     delete params._prio;
     var isRandom = params.tags && String(params.tags).indexOf("sort:random") !== -1;
-    params.api_key = R34_API_KEY;
-    params.user_id = R34_USER_ID;
+    params.api_key = getR34Key();
+    params.user_id = getR34Uid();
     if (!wantXml) params.json = "1";
     var qs = Object.keys(params).sort().map(function (k) {
       return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
@@ -2311,7 +2321,7 @@ var PE = (function () {
   function flushCheckpoint() {
     clearTimeout(cpTimer);
     var id = cpPendingId; cpPendingId = null;
-    if (!id || !activeTag || activePlaylistId || isForYou()) return;
+    if (!id || !activeTag || activePlaylistId || isForYou() || isCustomList()) return;
     saveTagCheckpoint(activeTagsDetail, id, tagPosts.indexOf(id), playCfg);
   }
 
@@ -2799,9 +2809,27 @@ var PE = (function () {
   }
 
   // ===== Feed "Untuk Kamu": selera dihitung dan disimpan di perangkat ini saja =====
-  var FY = "__foryou__", taste = jget("pe_taste", {}), dwellT = null, dwellDone = {}, fyBusy = false;
+  var FY = "__foryou__", CUSTOM_LIST = "__custom__", taste = jget("pe_taste", {}), dwellT = null, dwellDone = {}, fyBusy = false;
   if (!taste || typeof taste !== "object" || Array.isArray(taste)) taste = {};
   function isForYou() { return activeTagsDetail[0] === FY; }
+  function isCustomList() { return activeTagsDetail[0] === CUSTOM_LIST; }
+  function startCustomList(title, list, startId, shuffle) {
+    if (!list || !list.length) { toast("Tidak ada post yang cocok", "bad"); return; }
+    if (!activePlaylistId && !activeTag) returnId = current;
+    ++tagRequestToken;
+    activePlaylistId = null; activeTag = title; activeTagsDetail = [CUSTOM_LIST];
+    tagPosts = list.slice(); tagSet = new Set(tagPosts); tagCursor = 0; tagHasMore = false; tagLoading = false;
+    shuffleOn = !!shuffle;
+    playOrder = shuffleOn ? shuffleArr(tagPosts.slice()) : [];
+    if (shuffleOn && startId && tagSet.has(startId)) {
+      playOrder.splice(playOrder.indexOf(startId), 1);
+      playOrder.unshift(startId);
+    }
+    var ord = activeOrder(), target = (startId && tagSet.has(startId)) ? startId : ord[0];
+    closeSheet();
+    loadPost(target, 0);
+    toast((shuffleOn ? "Acak: " : "Memutar: ") + title, "ok");
+  }
   function tasteTags(post) {
     return String((post && post.tags) || "").split(/\s+/).filter(function (t) { return t && COMMON_GENERAL_SEED.indexOf(t) === -1; });
   }
@@ -3664,33 +3692,116 @@ var PE = (function () {
   }
   function selIds(p) { return p.postIds.filter(function (id) { return sel[id] === 1; }); }
   function needSel(p) { var s = selIds(p); if (!s.length) { toast("Belum ada yang dipilih"); return null; } return s; }
+  function plMatchFilter(id, mode, q) {
+    if (q) {
+      var idStr = String(id);
+      var meta = postMetaCache.get(id);
+      var tagMatch = meta && meta.tags && String(meta.tags).toLowerCase().indexOf(q) !== -1;
+      if (idStr.indexOf(q) === -1 && !tagMatch) return false;
+    }
+    if (mode === "all") return true;
+    if (mode === "unseen") return !seenSet.has(id);
+    if (mode === "offline") return isOffline(id);
+    var m = postMetaCache.get(id), tm = thumbMeta.get(id);
+    var known = !!(m || tm);
+    if (!known) return false;
+    var isVid = m ? postIsVideo(m) : (tm && tm[1] === 1);
+    return mode === "vid" ? isVid : !isVid;
+  }
+  function plFilterList(ids) {
+    var q = (plSearch || "").trim().toLowerCase().replace(/^#/, "");
+    if (plFilter === "all" && !q) return { list: ids.slice(), unknown: 0, active: false };
+    var out = [], unknown = 0;
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      if ((plFilter === "vid" || plFilter === "img") && !postMetaCache.has(id) && !thumbMeta.has(id)) unknown++;
+      if (plMatchFilter(id, plFilter, q)) out.push(id);
+    }
+    return { list: out, unknown: unknown, active: true };
+  }
   function renderPlDetail() {
     var p = getPL(plDetailId); if (!p) { plView = "list"; resetSel(); renderSheet(); return; }
+    if (plFilterForId !== p.id) { plFilterForId = p.id; plFilter = "all"; plSearch = ""; }
     var ids = p.postIds;
+    var infoEl = null, grid = el("div", "grid");
+    function curFiltered() { return plFilterList(ids); }
+    function paintGrid() {
+      var f = curFiltered(), shownList = f.list;
+      grid.innerHTML = "";
+      if (infoEl) {
+        if (selMode) infoEl.textContent = selIds(p).length + " dipilih" + (f.active ? " · " + shownList.length + " tampil" : "");
+        else {
+          var txt = p.name + "  ·  " + (f.active ? (shownList.length + " / " + ids.length) : ids.length) + " post";
+          if (f.unknown > 0) txt += " (" + f.unknown + " belum terindeks)";
+          infoEl.textContent = txt;
+        }
+      }
+      if (!ids.length) { grid.appendChild(el("div", "empty", "Playlist kosong. Swipe kanan di sebuah post untuk menambah.")); return; }
+      if (!shownList.length) { grid.appendChild(el("div", "empty", "Tidak ada post yang cocok dengan filter ini.")); return; }
+      var upto = Math.min(shownList.length, plShown);
+      for (var i = 0; i < upto; i++) {
+        (function (id) {
+          var t = thumb(id, function () {
+            if (selMode) {
+              if (sel[id]) delete sel[id]; else sel[id] = 1;
+              t.classList.toggle("sel", sel[id] === 1);
+              if (selCountEl) selCountEl.textContent = selIds(p).length + " dipilih" + (curFiltered().active ? " · " + curFiltered().list.length + " tampil" : "");
+            } else {
+              var ff = curFiltered();
+              if (ff.active) startCustomList(p.name + " (filter)", ff.list, id, false);
+              else startPlaylist(p.id, id);
+            }
+          });
+          if (selMode && sel[id] === 1) t.classList.add("sel");
+          if (!selMode) {
+            var x = el("button", "x"); x.innerHTML = ic("x");
+            x.onclick = function (e) { e.stopPropagation(); var snap = snapPlaylists(); removeFrom(p.id, id); rerender(); refreshBtns(); updateChip(); undoable("Dihapus dari " + p.name, snap); };
+            t.appendChild(x);
+          }
+          grid.appendChild(t);
+        })(shownList[i]);
+      }
+      if (shownList.length > upto) {
+        var more = pill("Tampilkan lagi (" + (shownList.length - upto) + ")", "more", function () { plShown += 120; paintGrid(); });
+        grid.appendChild(more);
+        autoMore(more);
+      }
+    }
     if (!selMode) {
       var r1 = el("div", "arow");
-      r1.appendChild(ipill("play", "Putar", "pri", function () { startPlaylist(p.id); }));
-      r1.appendChild(ipill("shuffle", "Acak", "", function () { startPlaylist(p.id, null, true); }));
-      if (ids.length && p.last && isIn(p, p.last) && ids[0] !== p.last) r1.appendChild(ipill("back", "Dari awal", "", function () { startPlaylist(p.id, ids[0]); }));
+      r1.appendChild(ipill("play", "Putar", "pri", function () {
+        var ff = curFiltered();
+        if (ff.active) startCustomList(p.name + " (filter)", ff.list, null, false);
+        else startPlaylist(p.id);
+      }));
+      r1.appendChild(ipill("shuffle", "Acak", "", function () {
+        var ff = curFiltered();
+        if (ff.active) startCustomList(p.name + " (filter)", ff.list, null, true);
+        else startPlaylist(p.id, null, true);
+      }));
+      if (ids.length && !curFiltered().active && p.last && isIn(p, p.last) && ids[0] !== p.last) r1.appendChild(ipill("back", "Dari awal", "", function () { startPlaylist(p.id, ids[0]); }));
       sheetBody.appendChild(r1);
       var r2 = el("div", "arow");
       r2.appendChild(ipill("check", "Pilih", "", function () { selMode = true; sel = {}; renderSheet(); }));
       r2.appendChild(ipill(sortAsc ? "arrowUp" : "arrowDown", "Urut ID", "", function () { ids.sort(function (a, b) { return sortAsc ? a - b : b - a; }); sortAsc = !sortAsc; persist(); rerender(); }));
       r2.appendChild(ipill("shuffle", "Kocok", "", function () { shuffleArr(ids); persist(); rerender(); }));
-      r2.appendChild(ipill("download", "ZIP", "", function () { zipPlaylist(p, ids); }));
-      r2.appendChild(ipill("layers", "Offline", "", function () { saveOfflineMany(ids.slice()); }));
+      r2.appendChild(ipill("download", "ZIP", "", function () { zipPlaylist(p, curFiltered().list); }));
+      r2.appendChild(ipill("layers", "Offline", "", function () { saveOfflineMany(curFiltered().list.slice()); }));
       r2.appendChild(ipill("edit", "Nama", "", function () { renamePlaylist(p.id); }));
       sheetBody.appendChild(r2);
-      sheetBody.appendChild(el("div", "selinfo", p.name + "  ·  " + ids.length + " post"));
+      infoEl = el("div", "selinfo", "");
+      sheetBody.appendChild(infoEl);
     } else {
-      selCountEl = el("div", "selinfo", selIds(p).length + " dipilih");
+      selCountEl = el("div", "selinfo", "");
+      infoEl = selCountEl;
       sheetBody.appendChild(selCountEl);
       var a1 = el("div", "arow");
       a1.appendChild(pill("Semua", "", function () {
-        ids.forEach(function (i) { sel[i] = 1; });
+        var ff = curFiltered().list;
+        ff.forEach(function (i) { sel[i] = 1; });
         var ths = grid.querySelectorAll(".thumb");
         for (var si = 0; si < ths.length; si++) ths[si].classList.add("sel");
-        if (selCountEl) selCountEl.textContent = ids.length + " dipilih";
+        if (selCountEl) selCountEl.textContent = selIds(p).length + " dipilih" + (curFiltered().active ? " · " + ff.length + " tampil" : "");
       }));
       a1.appendChild(pill("Kosongkan", "", function () {
         sel = {};
@@ -3710,32 +3821,34 @@ var PE = (function () {
       a2.appendChild(ipill("trash", "Hapus", "dng", function () { deleteSel(p); }));
       sheetBody.appendChild(a2);
     }
-    var grid = el("div", "grid"); sheetBody.appendChild(grid);
-    if (!ids.length) { grid.appendChild(el("div", "empty", "Playlist kosong. Swipe kanan di sebuah post untuk menambah.")); return; }
-    var upto = Math.min(ids.length, plShown);
-    for (var i = 0; i < upto; i++) {
-      (function (id) {
-        var t = thumb(id, function () {
-          if (selMode) {
-            if (sel[id]) delete sel[id]; else sel[id] = 1;
-            t.classList.toggle("sel", sel[id] === 1);
-            selCountEl.textContent = selIds(p).length + " dipilih";
-          } else startPlaylist(p.id, id);
-        });
-        if (selMode && sel[id] === 1) t.classList.add("sel");
-        if (!selMode) {
-          var x = el("button", "x"); x.innerHTML = ic("x");
-          x.onclick = function (e) { e.stopPropagation(); var snap = snapPlaylists(); removeFrom(p.id, id); rerender(); refreshBtns(); updateChip(); undoable("Dihapus dari " + p.name, snap); };
-          t.appendChild(x);
-        }
-        grid.appendChild(t);
-      })(ids[i]);
+    if (ids.length) {
+      var tools = el("div", "pl-tools");
+      var fbar = el("div", "pl-fbar");
+      var modes = [["all", "Semua"], ["vid", "Video"], ["img", "Gambar"], ["unseen", "Belum"], ["offline", "Offline"]];
+      var fBtns = [];
+      modes.forEach(function (m) {
+        var fb = el("button", plFilter === m[0] ? "on" : "", m[1]);
+        fb.onclick = function () {
+          plFilter = m[0]; plShown = 120;
+          fBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === plFilter); });
+          paintGrid();
+        };
+        fBtns.push([m[0], fb]);
+        fbar.appendChild(fb);
+      });
+      tools.appendChild(fbar);
+      var sinp = el("input", "pl-search");
+      sinp.type = "search"; sinp.placeholder = "Cari #ID atau tag yang ter-cache…"; sinp.value = plSearch;
+      var sT = null;
+      sinp.addEventListener("input", function () {
+        plSearch = sinp.value; plShown = 120;
+        clearTimeout(sT); sT = setTimeout(paintGrid, 140);
+      });
+      tools.appendChild(sinp);
+      sheetBody.appendChild(tools);
     }
-    if (ids.length > upto) {
-      var more = pill("Tampilkan lagi (" + (ids.length - upto) + ")", "more", function () { plShown += 120; rerender(); });
-      grid.appendChild(more);
-      autoMore(more);
-    }
+    sheetBody.appendChild(grid);
+    paintGrid();
   }
   function moveSel(p, toTop) {
     var s = needSel(p); if (!s) return;
@@ -3817,6 +3930,32 @@ var PE = (function () {
       : ipill("edit", "Atur PIN", "", setPinDialog);
     b.appendChild(setRow("Kunci PIN", hasPin() ? "Aktif saat aplikasi dibuka" : "Ketuk layar gelap 3× untuk buka", pinBtn));
 
+    b.appendChild(el("div", "set-sec", "API & Koneksi"));
+    var apiCtrls = el("div", "arow"); apiCtrls.style.margin = "0";
+    apiCtrls.appendChild(ipill("edit", hasCustomR34Key() ? "Ubah" : "Atur Key", "", function () {
+      dialog("Masukkan <b>User ID</b> Rule34 kamu", { input: true, value: lsGet("pe_r34_uid") || "", ok: "Lanjut" }, function (uid) {
+        uid = (uid || "").trim();
+        if (!uid) { toast("User ID tidak boleh kosong", "bad"); return; }
+        setTimeout(function () {
+          dialog("Masukkan <b>API Key</b> Rule34 kamu", { input: true, password: true, value: lsGet("pe_r34_key") || "", ok: "Simpan" }, function (key) {
+            key = (key || "").trim();
+            if (!key) { toast("API Key tidak boleh kosong", "bad"); return; }
+            lsSet("pe_r34_uid", uid); lsSet("pe_r34_key", key);
+            rateLimitedUntil = 0; rateLimitStrikes = 0; tierCooldown = {}; tierLastReason = {}; apiRespCache.clear();
+            toast("API key kustom disimpan", "ok"); renderSettings();
+          });
+        }, 80);
+      });
+    }));
+    if (hasCustomR34Key()) {
+      apiCtrls.appendChild(ipill("refresh", "Bawaan", "", function () {
+        lsSet("pe_r34_uid", ""); lsSet("pe_r34_key", "");
+        rateLimitedUntil = 0; rateLimitStrikes = 0; tierCooldown = {}; tierLastReason = {}; apiRespCache.clear();
+        toast("Kembali ke API key bawaan", "ok"); renderSettings();
+      }));
+    }
+    b.appendChild(setRow("Rule34 API Key", hasCustomR34Key() ? ("Kustom · UID " + getR34Uid()) : "Bawaan (kuota bersama)", apiCtrls));
+
     var sBox = el("div", "storage-card");
     sBox.appendChild(el("div", "storage-title", "Data & Cache"));
     var plPosts = playlists.reduce(function (a, p) { return a + (p.postIds ? p.postIds.length : 0); }, 0);
@@ -3887,7 +4026,7 @@ var PE = (function () {
     persist();
     return added;
   }
-  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste"];
+  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_presets", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste"];
   function exportAll() {
     persist(); saveSeen();
     var data = {};
@@ -3902,6 +4041,25 @@ var PE = (function () {
     var pls = rd("playlists_v1"); if (Array.isArray(pls)) added += mergePlaylists(pls);
     var bl = rd("pe_blacklist");
     if (Array.isArray(bl)) { bl.forEach(function (t) { t = normTag(t); if (t && blacklistTags.indexOf(t) === -1) blacklistTags.push(t); }); saveBlacklist(); }
+    var pr = rd("pe_presets");
+    if (Array.isArray(pr)) {
+      pr.forEach(function (x) {
+        if (!x || typeof x.name !== "string" || !x.name.trim()) return;
+        if (!filterPresets.some(function (e) { return e.name.toLowerCase() === x.name.trim().toLowerCase(); })) {
+          filterPresets.push({
+            id: x.id || genId(),
+            name: x.name.trim().slice(0, 32),
+            sort: x.sort || "newest",
+            type: (x.type === 0 || x.type === 1) ? x.type : null,
+            tags: Array.isArray(x.tags) ? x.tags.map(normTag).filter(Boolean) : [],
+            ai: !!x.ai,
+            skipSeen: !!x.skipSeen
+          });
+        }
+      });
+      filterPresets = filterPresets.slice(0, 30);
+      savePresets();
+    }
     var hs = rd("pe_hist"); if (Array.isArray(hs)) { hist = uniq(hs.filter(validId).concat(hist)).slice(0, 60); jset("pe_hist", hist); }
     var sn = rd("pe_seen"); if (Array.isArray(sn)) { sn.filter(validId).forEach(function (i) { seenSet.add(i); }); saveSeen(); }
     var cps = rd("pe_tag_checkpoints");
@@ -4252,6 +4410,25 @@ var PE = (function () {
     var ai = $("fhAiBtn"); if (ai) ai.classList.toggle("on", !!S.filterAi);
     var sk = $("fhSkipSeenBtn"); if (sk) sk.classList.toggle("on", !!S.skipSeen);
 
+    var pBox = $("fhPresetChips");
+    if (pBox) {
+      pBox.innerHTML = "";
+      if (!filterPresets.length) pBox.appendChild(el("span", "fh-empty", "Belum ada preset tersimpan."));
+      else filterPresets.forEach(function (pr) {
+        var wrap = el("span", "fh-preset");
+        var run = el("button", "p-run", pr.name);
+        run.onclick = function () { applyFilterPreset(pr); };
+        var del = el("button", "p-del"); del.innerHTML = ic("x");
+        del.setAttribute("aria-label", "Hapus preset " + pr.name);
+        del.onclick = function (e) {
+          e.stopPropagation();
+          filterPresets = filterPresets.filter(function (x) { return x.id !== pr.id; });
+          savePresets(); renderFilterHub(); toast("Preset dihapus", "ok");
+        };
+        wrap.appendChild(run); wrap.appendChild(del);
+        pBox.appendChild(wrap);
+      });
+    }
     if (fhActiveTagChips) {
       fhActiveTagChips.innerHTML = "";
       if (!selectedTags.length) fhActiveTagChips.appendChild(el("span", "fh-empty", "Belum ada tag aktif."));
@@ -4290,6 +4467,38 @@ var PE = (function () {
   if (fhTagInput) fhTagInput.addEventListener("keydown", function (e) { if (e.key === "Enter") addHubTag(); });
   if (fhBlockInput) fhBlockInput.addEventListener("keydown", function (e) { if (e.key === "Enter") addHubBlockTag(); });
 
+  function saveFilterPreset() {
+    var defName = selectedTags.length ? selectedTags.slice(0, 2).join(" + ") : (tagSortMode === "hot" ? "Hot" : (tagSortMode === "popular" ? "Top" : (tagSortMode === "oldest" ? "Lama" : "Terbaru")));
+    if (tagTypeFilter === 1) defName += " · Vid";
+    else if (tagTypeFilter === 0) defName += " · Img";
+    dialog("Simpan preset filter", { input: true, value: defName.slice(0, 32), ok: "Simpan" }, function (v) {
+      v = (v || "").trim().slice(0, 32);
+      if (!v) { toast("Nama tidak boleh kosong", "bad"); return; }
+      var item = {
+        id: genId(),
+        name: v,
+        sort: tagSortMode,
+        type: (tagTypeFilter === 0 || tagTypeFilter === 1) ? tagTypeFilter : null,
+        tags: selectedTags.slice(),
+        ai: !!S.filterAi,
+        skipSeen: !!S.skipSeen
+      };
+      filterPresets = filterPresets.filter(function (x) { return x.name.toLowerCase() !== v.toLowerCase(); });
+      filterPresets.unshift(item);
+      filterPresets = filterPresets.slice(0, 30);
+      savePresets(); renderFilterHub(); toast("Preset '" + v + "' disimpan", "ok");
+    });
+  }
+  function applyFilterPreset(pr) {
+    if (!pr) return;
+    tagSortMode = pr.sort || "newest";
+    tagTypeFilter = (pr.type === 0 || pr.type === 1) ? pr.type : null;
+    selectedTags = Array.isArray(pr.tags) ? pr.tags.slice() : [];
+    S.filterAi = !!pr.ai;
+    S.skipSeen = !!pr.skipSeen;
+    saveS(); syncTagUI(); renderFilterHub();
+    applyFilterHub();
+  }
   function resetFilter() {
     tagSortMode = "newest"; tagTypeFilter = null; selectedTags = []; blacklistTags = []; saveBlacklist();
     S.filterAi = false; S.skipSeen = false; saveS();
@@ -4621,7 +4830,7 @@ var PE = (function () {
     download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, openComments: openComments, startForYou: startForYou, setFeed: setFeed, toggleMenu: toggleMenu, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
     getSelectedTags: function () { return selectedTags; }, getBlacklistTags: function () { return blacklistTags; },
     dlgYes: dlgYes, dlgNo: dlgNo, leavePlaylist: leavePlaylist, goToInput: goToInput, openGuide: openGuide, closeGuide: closeGuide,
-    toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi, toggleHubSkipSeen: toggleHubSkipSeen,
+    toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi, toggleHubSkipSeen: toggleHubSkipSeen, saveFilterPreset: saveFilterPreset,
     addHubTag: addHubTag, addHubBlockTag: addHubBlockTag,
     toggleSound: toggleSound, toggleGrid: toggleGrid, panic: panicOn, closeAll: closeAll, navTo: navTo
   };
