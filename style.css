@@ -755,3 +755,12 @@ body.fs .fs-exit { display: grid; }
   .tool, .backbtn { width: 30px; }
   .idbox-top { padding-left: 9px; }
 }
+
+/* Komentar di panel Detail */
+.cm-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.cm-item { padding: 8px 10px; border-radius: 10px; background: var(--s2); }
+.cm-head { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--tx3); }
+.cm-head b { color: var(--tx); }
+.cm-body { margin-top: 4px; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cm-empty { font-size: 12px; color: var(--tx3); }
+.only-cm #infoMeta, .only-cm #infoActions, .only-cm #infoTags, .only-cm #infoSuggestions { display: none; }

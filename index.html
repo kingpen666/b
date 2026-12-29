@@ -89,10 +89,10 @@
         <!-- Rail aksi vertikal: reaksi (Suka / Simpan) terpisah dari utilitas -->
         <aside class="post-actionbar" id="postActionBar" aria-label="Aksi post">
           <button class="action-btn act-like" id="favBtn" onclick="PE.toggleFav()" title="Suka (F)"><span class="a-ico" id="favIco" data-ic="heart"></span><span class="a-lbl" id="favText">Suka</span></button>
-          <button class="action-btn act-save" id="plBtnAction" onclick="PE.togglePopup()" title="Simpan ke koleksi (P)"><span class="a-ico" id="plIcoAction" data-ic="bookmark"></span><span class="a-lbl">Simpan</span></button>
+          <button class="action-btn" onclick="PE.openComments()" title="Komentar (C)"><span class="a-ico" data-ic="comment"></span><span class="a-lbl">Komen</span></button>
+        <button class="action-btn act-save" id="plBtnAction" onclick="PE.togglePopup()" title="Simpan ke koleksi (P)"><span class="a-ico" id="plIcoAction" data-ic="bookmark"></span><span class="a-lbl">Simpan</span></button>
           <i class="act-sep" aria-hidden="true"></i>
           <button class="action-btn" id="autoBtn" onclick="PE.toggleAuto()" title="Putar otomatis (A)"><span class="a-ico" id="autoIco" data-ic="play"></span><span class="a-lbl" id="autoTxt">Auto</span></button>
-          <button class="action-btn" onclick="PE.download()" title="Unduh"><span class="a-ico" data-ic="download"></span><span class="a-lbl">Unduh</span></button>
           <button class="action-btn" onclick="PE.openInfo()" title="Detail (I)"><span class="a-ico" data-ic="info"></span><span class="a-lbl">Detail</span></button>
         </aside>
       </div>
@@ -123,6 +123,7 @@
       <div id="infoBody" class="info-body">
         <div id="infoActions" class="arow"></div>
         <div id="infoTags"></div>
+        <div id="infoComments"></div>
         <div id="infoSuggestions"></div>
       </div>
     </div>

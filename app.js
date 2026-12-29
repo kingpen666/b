@@ -8,6 +8,7 @@
       function uniq(a) { var s = {}, o = []; a.forEach(function (x) { if (!s[x]) { s[x] = 1; o.push(x); } }); return o; }
 
       var ICONS = {
+        comment: '<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.7A8.4 8.4 0 1 1 21 11.5z"/>',
         more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
         chevD: '<path d="M5 9l7 7 7-7"/>',
         chevUp: '<path d="M5 15l7-7 7 7"/>',
@@ -175,6 +176,9 @@
       var streamAhead = [], streamBehind = [];
       var tagSortMode = "newest";
       var postMetaCache = new Map();
+      // Filter permanen (tidak bisa dimatikan): konten yang menampilkan anak di bawah umur
+      var BANNED_TAG = /(^|[\s_])(loli|lolicon|lolidom|shota|shotacon|shotadom|toddlercon)($|[\s_(])|(^|\s)(child|children|female_child|male_child|toddler|baby|infant|underage|preteen|teen|teenager|young|young_girl|young_boy|young_female|young_male|aged_down|age_regression)(?=$|\s)/i;
+      function isBanned(po) { return !!po && BANNED_TAG.test(String(po.tags || "")); }
       function metaCacheSet(id, post) {
         tmSet(id, post);
         postMetaCache.delete(id);
@@ -271,6 +275,7 @@ function parseApiResponse(raw) {
             if (root && root.getAttribute && root.getAttribute("success") === "false") return null;
             var postNodes = xmlDoc.getElementsByTagName("post");
             if (!postNodes.length) postNodes = xmlDoc.getElementsByTagName("tag");
+            if (!postNodes.length) postNodes = xmlDoc.getElementsByTagName("comment");
             var posts = [];
             for (var i = 0; i < postNodes.length; i++) {
               var node = postNodes[i];
@@ -362,7 +367,7 @@ function parseApiResponse(raw) {
 
       function thumbURL(id) {
         var meta = postMetaCache.get(id);
-        return (meta && meta.preview_url) ? meta.preview_url : "";
+        return (meta && meta.preview_url && !isBanned(meta)) ? meta.preview_url : "";
       }
 
       var cache = new Map(), pending = new Map(), queue = [], queuedResolvers = new Map(), queuedPromises = new Map(), running = 0, MAX_PAR = 4, MAX_CACHE = 12, cacheGeneration = 0;
@@ -392,7 +397,7 @@ function parseApiResponse(raw) {
         return u;
       }
       function buildResultFromMeta(post) {
-        if (!post || !post.file_url) return Promise.resolve({ type: null, miss: true });
+        if (!post || !post.file_url || isBanned(post)) return Promise.resolve({ type: null, miss: true });
         var url = post.file_url;
         var isVid = !!(url.match(/\.(mp4|webm|mov)(\?|$)/i) || (post.image && post.image.match(/\.(mp4|webm|mov)$/i)));
         var pid = Number(post.id);
@@ -639,13 +644,13 @@ function parseApiResponse(raw) {
       }
       // ===== Metadata ringan untuk grid (preview_url + tipe) - bertahan setelah reload =====
       var thumbMeta = new Map(), thumbDirty = false, thumbSaveT = null;
-      var thumbReady = idbGet("thumbmeta_v1").then(function (raw) {
+      var thumbReady = idbGet("thumbmeta_v2").then(function (raw) {
         try {
           if (raw) JSON.parse(raw).forEach(function (e) { if (e && validId(e[0]) && !thumbMeta.has(e[0])) thumbMeta.set(e[0], [e[1], e[2]]); });
         } catch (e) { }
       });
       function tmSet(id, post) {
-        if (!post || !post.preview_url) return;
+        if (!post || !post.preview_url || isBanned(post)) return;
         var cur = thumbMeta.get(id), vid = postIsVideo(post) ? 1 : 0;
         if (cur && cur[0] === post.preview_url && cur[1] === vid) return;
         thumbMeta.delete(id); thumbMeta.set(id, [post.preview_url, vid]);
@@ -660,14 +665,14 @@ function parseApiResponse(raw) {
         try {
           var arr = [];
           thumbMeta.forEach(function (v, k) { arr.push([k, v[0], v[1]]); });
-          idbSet("thumbmeta_v1", JSON.stringify(arr));
+          idbSet("thumbmeta_v2", JSON.stringify(arr));
         } catch (e) { }
       }
       // Ambil metadata post TANPA memuat gambar penuh (maks 4 paralel)
       var metaFetchQ = [], metaFetchRun = 0;
       function fetchThumbMeta(id) {
         var m = postMetaCache.get(id);
-        if (m) return Promise.resolve(m);
+        if (m) return Promise.resolve(isBanned(m) ? null : m);
         return new Promise(function (resolve) { metaFetchQ.push([id, resolve]); pumpMeta(); });
       }
       function pumpMeta() {
@@ -679,7 +684,7 @@ function parseApiResponse(raw) {
                 var po = null;
                 if (Array.isArray(data)) for (var i = 0; i < data.length; i++) { if (Number(data[i].id) === id) { po = data[i]; break; } }
                 if (po) metaCacheSet(id, po);
-                resolve(po);
+                resolve(isBanned(po) ? null : po);
               })
               .catch(function () { resolve(null); })
               .then(function () { metaFetchRun--; pumpMeta(); });
@@ -708,6 +713,7 @@ function parseApiResponse(raw) {
           if (!res) return null;
           var raw = await idbGet("off_" + id), po = { id: id };
           try { if (raw) po = JSON.parse(raw); } catch (e) { }
+          if (isBanned(po)) return null;
           if (po && po.file_url) metaCacheSet(id, po);
           var blob = await res.blob();
           var u = URL.createObjectURL(blob);
@@ -1113,7 +1119,7 @@ function parseApiResponse(raw) {
 
         // Tampilkan thumbnail seketika (0ms delay) jika metadata sudah tersedia
         var meta = postMetaCache.get(id);
-        if (meta && meta.preview_url) {
+        if (meta && meta.preview_url && !isBanned(meta)) {
           var th = new Image();
           th.onload = function () { if (tok === token && finalTok !== tok) setMedia(th, "ph"); };
           th.src = meta.preview_url;
@@ -1673,6 +1679,9 @@ function parseApiResponse(raw) {
         infoMetaEl.innerHTML = "Mengambil detail post…";
         infoTagsEl.innerHTML = "";
         infoSuggEl.innerHTML = "";
+        var cmBox = $("infoComments");
+        if (cmBox) cmBox.innerHTML = "";
+        infoBackdrop.classList.remove("only-cm");
         var ia = $("infoActions");
         if (ia) {
           ia.innerHTML = "";
@@ -1680,6 +1689,7 @@ function parseApiResponse(raw) {
           ia.appendChild(ipill("copy", "Salin ID", "", function () { copyText(String(id), "ID #" + id + " disalin"); }));
           ia.appendChild(ipill("link", "Salin link", "", function () { copyText(id === current && currentURL ? currentURL : pageUrl, "Link disalin"); }));
           if (navigator.share && id === current && currentURL) ia.appendChild(ipill("share", "Bagikan", "", shareURL));
+          if (id === current && currentURL) ia.appendChild(ipill("download", "Unduh", "", download));
           ia.appendChild(ipill("expand", "Sumber", "", function () { window.open(pageUrl, "_blank", "noopener,noreferrer"); }));
         }
         infoBackdrop.classList.add("open");
@@ -1709,6 +1719,7 @@ function parseApiResponse(raw) {
             infoMetaEl.textContent = "Detail post tidak ditemukan";
             return;
           }
+          if (isBanned(post)) { infoMetaEl.textContent = "Post ini diblokir"; return; }
           infoMetaEl.innerHTML = "";
           if (post.score !== undefined) {
             var lk = el("span", "", "Score: " + post.score);
@@ -1819,7 +1830,7 @@ function parseApiResponse(raw) {
               rule34ApiFetch({ page: "dapi", s: "post", q: "index", tags: chosenTag, limit: 12 }).then(function (suggs) {
                 if (infoToken !== infoRequestToken || !infoBackdrop.classList.contains("open")) return;
                 if (!Array.isArray(suggs) || !suggs.length) return;
-                var filtered = suggs.filter(function (item) { return Number(item.id) !== id; }).slice(0, 8);
+                var filtered = suggs.filter(function (item) { return Number(item.id) !== id && !isBanned(item); }).slice(0, 8);
                 if (!filtered.length) return;
                 infoSuggEl.innerHTML = '<div class="infotag-title" style="margin-bottom:6px">Post serupa (' + esc(chosenTag) + ')</div>';
                 var grid = el("div", "sugg-grid");
@@ -1857,6 +1868,53 @@ function parseApiResponse(raw) {
         });
       }
 
+      // ===== Komentar post (dimuat hanya saat diminta) =====
+      function setupComments(box, id, infoToken) {
+        box.innerHTML = "";
+        box.appendChild(el("div", "infotag-title", "Komentar"));
+        var list = el("div", "cm-list");
+        var btn = el("button", "pill", "Muat komentar");
+        box.appendChild(list); box.appendChild(btn);
+        function alive() { return infoToken === infoRequestToken && infoBackdrop.classList.contains("open"); }
+        btn.onclick = function () {
+          btn.disabled = true; btn.textContent = "Memuat…";
+          rule34ApiFetch({ page: "dapi", s: "comment", q: "index", post_id: id, _xml: true }).then(function (rows) {
+            if (!alive()) return;
+            var items = rows.filter(function (c) { return c && c.body && String(c.post_id) === String(id); });
+            items.sort(function (a, b) { return Number(a.id) - Number(b.id); });
+            btn.remove();
+            list.innerHTML = "";
+            if (!items.length) { list.appendChild(el("div", "cm-empty", "Belum ada komentar.")); return; }
+            box.firstChild.textContent = "Komentar (" + items.length + ")";
+            items.forEach(function (c) {
+              var row = el("div", "cm-item"), head = el("div", "cm-head");
+              head.appendChild(el("b", "", c.creator || "Anonim"));
+              if (c.created_at) head.appendChild(el("span", "", c.created_at));
+              row.appendChild(head);
+              row.appendChild(el("div", "cm-body", c.body)); // textContent: aman dari HTML/script
+              list.appendChild(row);
+            });
+          }).catch(function () {
+            if (!alive()) return;
+            btn.disabled = false; btn.textContent = "Gagal memuat, coba lagi";
+          });
+        };
+        btn.click();
+      }
+      function openComments() {
+        closeOverlays("info");
+        var id = current, infoToken = ++infoRequestToken, box = $("infoComments");
+        if (!box) return;
+        infoIdEl.textContent = id;
+        box.textContent = "Memuat…";
+        infoBackdrop.classList.add("only-cm", "open");
+        fetchThumbMeta(id).then(function (po) {
+          if (infoToken !== infoRequestToken || !infoBackdrop.classList.contains("open")) return;
+          if (po) setupComments(box, id, infoToken);
+          else box.textContent = "Komentar tidak tersedia untuk post ini";
+        });
+      }
+
       function closeInfo(e) {
         if (e && e.target !== infoBackdrop) return;
         ++infoRequestToken;
@@ -1878,7 +1936,7 @@ function parseApiResponse(raw) {
       }
       function parseAutocompleteList(list) {
         if (!Array.isArray(list)) return [];
-        return list.map(function (item) {
+        return list.filter(function (item) { return !BANNED_TAG.test(String((item && item.value) || "")); }).map(function (item) {
           var val = item.value || "";
           var cnt = 0;
           if (item.label) {
@@ -1934,6 +1992,7 @@ function parseApiResponse(raw) {
       // Blacklist, filter AI, dan mode aman diterapkan di sisi klien (juga untuk tag di luar batas query server)
       function isBlockedPost(po, cfg) {
         if (!po) return false;
+        if (isBanned(po)) return true;
         cfg = cfg || currentCfg();
         var tg = " " + (po.tags || "") + " ";
         var bl = cfg.block || [];
@@ -2731,6 +2790,7 @@ function parseApiResponse(raw) {
           });
           if (extraCat.length) src = src.concat(extraCat);
         }
+        src = src.filter(function (t) { return !BANNED_TAG.test(String(t.value)); });
         if (!src.length) {
           if (tagSearchTerm) { box.appendChild(el("div", "empty", tagSearching ? "Mencari…" : "Tag tidak ditemukan")); return; }
           if (tagCatFilter !== null && rawSrc.length && !tagFetching) {
@@ -3175,7 +3235,8 @@ function parseApiResponse(raw) {
           markNo();
         };
         d.appendChild(im); d.appendChild(el("span", "tid", "#" + id));
-        if (url) im.src = url;
+        if (isBanned(meta)) markNo();
+        else if (url) im.src = url;
         else {
           // Metadata belum ada: ambil ringan (tanpa gambar penuh) hanya saat thumbnail terlihat di layar
           d._load = function () {
@@ -3223,7 +3284,9 @@ function parseApiResponse(raw) {
             var covId = pl.last && isIn(pl, pl.last) ? pl.last : pl.postIds[0];
             var im = new Image(); im.loading = "lazy"; im.alt = "";
             var meta = postMetaCache.get(covId), tm = thumbMeta.get(covId);
-            if (meta && meta.preview_url) {
+            if (isBanned(meta)) {
+              im.alt = "";
+            } else if (meta && meta.preview_url) {
               im.src = meta.preview_url;
             } else if (tm && tm[0]) {
               im.src = tm[0];
@@ -3928,6 +3991,7 @@ function parseApiResponse(raw) {
         else if (k === "p" || k === "P") openPopup(current);
         else if (k === "t" || k === "T") openSheet("tags");
         else if (k === "i" || k === "I") openInfo();
+        else if (k === "c" || k === "C") openComments();
         else if (k === "b" || k === "B") back();
         else if (k === "m" || k === "M") toggleSound();
         else if (k === "j" || k === "J") seekBy(-5);
@@ -4205,7 +4269,7 @@ function parseApiResponse(raw) {
         randomPost: randomPost, toggleAuto: toggleAuto, toggleFav: toggleFav,
         togglePopup: togglePopup, closePopup: closePopup, showNewRow: showNewRow, confirmNewPl: confirmNewPl,
         openSheet: openSheet, closeSheet: closeSheet, sheetBack: sheetBack,
-        download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
+        download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, openComments: openComments, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
         getSelectedTags: function () { return selectedTags; }, getBlacklistTags: function () { return blacklistTags; },
         dlgYes: dlgYes, dlgNo: dlgNo, leavePlaylist: leavePlaylist, goToInput: goToInput, openGuide: openGuide, closeGuide: closeGuide,
         toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi, toggleHubSkipSeen: toggleHubSkipSeen,
