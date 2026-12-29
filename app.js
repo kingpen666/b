@@ -881,8 +881,22 @@ function parseApiResponse(raw) {
         }
         return playOrder;
       }
+      function toggleMenu(open) {
+        var m = $("toolMenu"); if (!m) return;
+        var show = typeof open === "boolean" ? open : m.hidden;
+        m.hidden = !show; $("menuBtn").setAttribute("aria-expanded", String(show));
+      }
+      document.addEventListener("pointerdown", function (e) { if (!e.target.closest("#toolMenu, #menuBtn")) toggleMenu(false); }, true);
+      function setFeed(forYou) {
+        toggleMenu(false); closeAll();
+        var on = !!activeTag && isForYou();
+        if (forYou && !on) startForYou();
+        else if (!forYou && on) leavePlaylist();
+      }
       function updateChip() {
-        var chip = $("chip"), ord, i, kind, name, ico;
+        var chip = $("chip"), ord, i, kind, name, ico, fy = !!activeTag && isForYou();
+        if ($("tabForYou")) { $("tabForYou").classList.toggle("on", fy); $("tabNormal").classList.toggle("on", !fy); }
+        if (fy) { chip.classList.remove("on"); return; }
         if (activeTag) {
           kind = shuffleOn ? "TAG · ACAK" : "TAG"; name = activeTag; ico = "tag"; chip.classList.remove("pl");
         } else {
@@ -962,15 +976,15 @@ function parseApiResponse(raw) {
       function toggleFav() {
         var p = getPL("pl_fav");
         if (!p) { p = { id: "pl_fav", name: "Favorit", postIds: [], last: null }; playlists.unshift(p); }
-        if (isIn(p, current)) { var sn = snapPlaylists(); removeFrom("pl_fav", current); undoable("Dihapus dari Favorit", sn); }
-        else { addTo("pl_fav", current); toast("Masuk Favorit", "ok"); vibe([12, 40, 18]); sfx("like"); autoOff(current); pulse($("favBtn"), "pop"); burstFrom($("favBtn"), 12); }
+        if (isIn(p, current)) { var sn = snapPlaylists(); removeFrom("pl_fav", current); undoable("Dihapus dari Favorit", sn); learn(current, -3); }
+        else { addTo("pl_fav", current); learn(current, 3); toast("Masuk Favorit", "ok"); vibe([12, 40, 18]); sfx("like"); autoOff(current); pulse($("favBtn"), "pop"); burstFrom($("favBtn"), 12); }
         refreshBtns(); updateChip();
         if (sheet.classList.contains("open")) rerender();
       }
       function addFav(id) {
         var p = getPL("pl_fav");
         if (!p) { p = { id: "pl_fav", name: "Favorit", postIds: [], last: null }; playlists.unshift(p); }
-        if (!isIn(p, id)) { addTo("pl_fav", id); toast("Masuk Favorit", "ok"); vibe(12); autoOff(id); refreshBtns(); if (sheet.classList.contains("open")) rerender(); }
+        if (!isIn(p, id)) { addTo("pl_fav", id); learn(id, 3); toast("Masuk Favorit", "ok"); vibe(12); autoOff(id); refreshBtns(); if (sheet.classList.contains("open")) rerender(); }
       }
 
       var pendingEnter = null, enterTimer = null;
@@ -1194,7 +1208,7 @@ function parseApiResponse(raw) {
           setMedia(r.el);
           if (autoEnabled) resetAutoTimer();
         }
-        addHist(current); markSeen(current);
+        addHist(current); markSeen(current); watchDwell(current);
         if (r.type !== "mp4") preloadAround(current);
       }
 
@@ -1623,7 +1637,7 @@ function parseApiResponse(raw) {
             if (popupMode === "pick") { var cb = pickCb; closePopup(); if (cb) cb(pl); return; }
             if (inl) { removeFrom(pl.id, popupPostId); toast("Dihapus dari " + pl.name, "bad"); }
             else {
-              addTo(pl.id, popupPostId); toast("Ditambahkan ke " + pl.name, "ok"); vibe(10);
+              addTo(pl.id, popupPostId); learn(popupPostId, 2); toast("Ditambahkan ke " + pl.name, "ok"); vibe(10);
               pulse($("plBtnAction"), "pop"); burstFrom($("plBtnAction"), 8, "w"); sfx("save");
               if (S.autoClose) { var pidKeep = popupPostId; setTimeout(function () { if (popupPostId === pidKeep) closePopup(); }, 650); }
             }
@@ -1690,6 +1704,10 @@ function parseApiResponse(raw) {
           ia.appendChild(ipill("link", "Salin link", "", function () { copyText(id === current && currentURL ? currentURL : pageUrl, "Link disalin"); }));
           if (navigator.share && id === current && currentURL) ia.appendChild(ipill("share", "Bagikan", "", shareURL));
           if (id === current && currentURL) ia.appendChild(ipill("download", "Unduh", "", download));
+          ia.appendChild(ipill("ban", "Kurang suka", "", function () {
+            learn(id, -3); closeInfo(); toast("Oke, yang seperti ini dikurangi", "ok");
+            if (id === current) change(1);
+          }));
           ia.appendChild(ipill("expand", "Sumber", "", function () { window.open(pageUrl, "_blank", "noopener,noreferrer"); }));
         }
         infoBackdrop.classList.add("open");
@@ -2134,7 +2152,7 @@ function parseApiResponse(raw) {
       function flushCheckpoint() {
         clearTimeout(cpTimer);
         var id = cpPendingId; cpPendingId = null;
-        if (!id || !activeTag || activePlaylistId) return;
+        if (!id || !activeTag || activePlaylistId || isForYou()) return;
         saveTagCheckpoint(activeTagsDetail, id, tagPosts.indexOf(id), playCfg);
       }
 
@@ -2567,6 +2585,7 @@ function parseApiResponse(raw) {
         if (Array.isArray(tags)) bTags = tags.slice();
         else if (typeof tags === "string") bTags = [tags];
         if (reset) { ++bToken; bPosts = []; bSet = new Set(); bCursor = 0; bHasMore = true; bLoading = false; bSkippedSeen = 0; }
+        if (bTags[0] === FY) bHasMore = false;
         if (!bHasMore || bLoading) return;
         var myTok = bToken, myTags = bTags.slice(), cfg = currentCfg(), maxTries = S.skipSeen ? 6 : 4;
         bLoading = true;
@@ -2595,6 +2614,7 @@ function parseApiResponse(raw) {
       // Memuat halaman berikutnya ke state PUTAR (dipanggil saat hampir habis di mode tag)
       async function loadMoreTagPosts() {
         if (!activeTag || tagLoading || !tagHasMore) return;
+        if (isForYou()) return moreForYou();
         var myTok = tagRequestToken, tags = activeTagsDetail.slice(), cfg = playCfg || currentCfg(), maxTries = S.skipSeen ? 6 : 4;
         tagLoading = true;
         try {
@@ -2619,6 +2639,136 @@ function parseApiResponse(raw) {
         if (activeTag) updateChip();
       }
 
+      // ===== Feed "Untuk Kamu": selera dihitung dan disimpan di perangkat ini saja =====
+      var FY = "__foryou__", taste = jget("pe_taste", {}), dwellT = null, dwellDone = {}, fyBusy = false;
+      if (!taste || typeof taste !== "object" || Array.isArray(taste)) taste = {};
+      function isForYou() { return activeTagsDetail[0] === FY; }
+      function tasteTags(post) {
+        return String((post && post.tags) || "").split(/\s+/).filter(function (t) { return t && COMMON_GENERAL_SEED.indexOf(t) === -1 && !BANNED_TAG.test(t); });
+      }
+      function learn(id, w) {
+        var post = postMetaCache.get(id);
+        if (!post || isBanned(post)) return;
+        tasteTags(post).forEach(function (t) {
+          if (!Object.prototype.hasOwnProperty.call(taste, t)) taste[t] = 0;
+          taste[t] = Math.max(-20, Math.min(50, taste[t] + w));
+        });
+        var keys = Object.keys(taste);
+        if (keys.length > 800) {
+          keys.sort(function (a, b) { return Math.abs(taste[b]) - Math.abs(taste[a]); });
+          keys.slice(600).forEach(function (k) { delete taste[k]; });
+        }
+        jset("pe_taste", taste);
+      }
+      function watchDwell(id) {
+        clearTimeout(dwellT);
+        dwellT = setTimeout(function () {
+          if (current === id && !document.hidden && !overlayOpen() && !dwellDone[id]) { dwellDone[id] = 1; learn(id, 1); }
+        }, 8000);
+      }
+      function tasteBoost(t) { var ty = tagTypeMap[t]; return ty === 8 ? 3 : ty === 4 ? 2 : ty === 2 ? 1.5 : ty === 16 ? 0 : 1; }
+      function tasteTop() {
+        return Object.keys(taste).filter(function (t) { return taste[t] > 0 && tasteBoost(t) > 0 && blacklistTags.indexOf(t) === -1; })
+          .sort(function (a, b) { return taste[b] * tasteBoost(b) - taste[a] * tasteBoost(a); }).slice(0, 15);
+      }
+      function tasteScore(post) {
+        var tg = tasteTags(post), s = 0;
+        tg.forEach(function (t) { if (Object.prototype.hasOwnProperty.call(taste, t)) s += taste[t] * tasteBoost(t); });
+        return s / Math.sqrt(tg.length || 1);
+      }
+      // Maksimal 4 request untuk sekitar 30 post
+      async function forYouBatch(skip) {
+        var cfg = currentCfg(), picks = shuffleArr(tasteTop()).slice(0, 3), extra = streamExtra(cfg, 2);
+        var liked = [], fresh = [], got = {}, errors = 0;
+        var queries = picks.map(function (t) { return [t, liked, 40]; }).concat([[null, fresh, 12]]);
+        for (var i = 0; i < queries.length; i++) {
+          var q = (queries[i][0] ? [queries[i][0]] : []).concat("sort:random", extra).join(" ");
+          try {
+            var rows = await rule34ApiFetch({ page: "dapi", s: "post", q: "index", tags: q, limit: queries[i][2] });
+            (rows || []).forEach(function (po) {
+              var n = Number(po && po.id);
+              if (!n || got[n] || skip.has(n) || seenSet.has(n) || isBlockedPost(po, cfg)) return;
+              if ((cfg.type === 1 && !postIsVideo(po)) || (cfg.type === 0 && postIsVideo(po))) return;
+              got[n] = 1; metaCacheSet(n, po);
+              var sc = tasteScore(po);
+              if (sc >= 0) queries[i][1].push({ id: n, s: sc * (0.6 + Math.random() * 0.8) });
+            });
+          } catch (e) { errors++; break; }
+        }
+        liked.sort(function (a, b) { return b.s - a.s; });
+        var out = [];
+        liked.slice(0, 25).forEach(function (x, i) { out.push(x.id); if (i % 5 === 4 && fresh.length) out.push(fresh.shift().id); });
+        if (!out.length && errors) throw new Error("Rate limit / jaringan, coba lagi sebentar");
+        return out;
+      }
+      async function startForYou() {
+        if (fyBusy) return;
+        fyBusy = true;
+        try {
+          toast("Menyusun Untuk Kamu…");
+          if (tasteTop().length < 3) {
+            var fav = getPL("pl_fav"), ids = fav ? fav.postIds.slice(-6) : [];
+            for (var i = 0; i < ids.length; i++) if (await fetchThumbMeta(ids[i])) learn(ids[i], 3);
+          }
+          if (!tasteTop().length) { toast("Suka beberapa post dulu, baru feed ini bisa disusun", "bad"); return; }
+          var list = await forYouBatch(new Set());
+          if (!list.length) { toast("Belum ada post baru yang cocok", "bad"); return; }
+          if (!activePlaylistId && !activeTag) returnId = current;
+          ++tagRequestToken;
+          activePlaylistId = null; activeTag = "Untuk Kamu"; activeTagsDetail = [FY];
+          tagPosts = list; tagSet = new Set(list); tagCursor = 0; tagHasMore = true; tagLoading = false;
+          shuffleOn = false; playOrder = []; playCfg = currentCfg();
+          closeAll(); loadPost(list[0], 0);
+          toast("Untuk Kamu", "ok");
+        } catch (e) { toast(e.message || "Gagal menyusun feed", "bad"); }
+        finally { fyBusy = false; }
+      }
+      async function moreForYou() {
+        var myTok = tagRequestToken;
+        tagLoading = true;
+        try {
+          var list = await forYouBatch(tagSet);
+          if (myTok !== tagRequestToken) return;
+          list.forEach(function (n) { tagSet.add(n); tagPosts.push(n); });
+          if (!list.length) tagHasMore = false;
+        } catch (e) { if (myTok === tagRequestToken) toast(e.message, "bad"); }
+        finally { if (myTok === tagRequestToken) tagLoading = false; }
+        if (activeTag) updateChip();
+      }
+
+      // ===== Bar tag/playlist bisa digeser; ketuk 2x untuk kembali ke tempat semula =====
+      (function dragChip() {
+        var chip = $("chip"), pos = jget("pe_chip_pos", null) || { x: 0, y: 0 }, start = null, lastTap = 0;
+        function apply() { chip.style.transform = "translate(" + pos.x + "px," + pos.y + "px)"; }
+        function clamp() {
+          var r = chip.getBoundingClientRect(), v = stage.getBoundingClientRect(); if (!r.width) return;
+          var dx = Math.max(v.left - r.left, 0) + Math.min(v.right - r.right, 0);
+          var dy = Math.max(v.top - r.top, 0) + Math.min(v.bottom - r.bottom, 0);
+          if (dx || dy) { pos.x += dx; pos.y += dy; apply(); }
+        }
+        apply();
+        chip.addEventListener("pointerdown", function (e) {
+          if (e.target.closest("button")) return;
+          start = { x: e.clientX - pos.x, y: e.clientY - pos.y, sx: e.clientX, sy: e.clientY, moved: false };
+          try { chip.setPointerCapture(e.pointerId); } catch (er) { }
+        });
+        chip.addEventListener("pointermove", function (e) {
+          if (!start) return;
+          if (Math.abs(e.clientX - start.sx) + Math.abs(e.clientY - start.sy) > 6) start.moved = true;
+          if (!start.moved) return;
+          pos.x = e.clientX - start.x; pos.y = e.clientY - start.y; apply(); clamp();
+        });
+        function end() {
+          if (!start) return;
+          if (!start.moved) { if (now() - lastTap < 350) { pos = { x: 0, y: 0 }; apply(); } lastTap = now(); }
+          start = null; jset("pe_chip_pos", pos);
+        }
+        chip.addEventListener("pointerup", end);
+        chip.addEventListener("pointercancel", end);
+        window.addEventListener("resize", clamp);
+        if (window.MutationObserver) new MutationObserver(function () { if (chip.classList.contains("on") && !start) clamp(); }).observe(chip, { attributes: true, attributeFilter: ["class"] });
+      })();
+
       function saveTagAsPlaylist(tagTitle) {
         if (!bPosts.length) { toast("Tidak ada post untuk disimpan", "bad"); return; }
         var plName = "Tag: " + tagTitle;
@@ -2642,7 +2792,8 @@ function parseApiResponse(raw) {
 
       var tagListErr = false, tagFetching = false, tagSearching = false, tagPickMode = "want", tagCatFilter = null, tagAlphaActive = null;
       function normTag(v) { return String(v || "").trim().toLowerCase().replace(/\s+/g, "_"); }
-      function tagLabel(arr) { return arr && arr.length ? arr.join(" + ") : (tagSortMode === "popular" ? "Terpopuler" : "Semua post"); }
+      function tagLabel(arr) { if (arr && arr[0] === "__foryou__") return "Untuk Kamu";
+        return arr && arr.length ? arr.join(" + ") : (tagSortMode === "popular" ? "Terpopuler" : "Semua post"); }
       function fmtN(n) { n = Number(n) || 0; if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "M"; if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "k"; return String(n); }
       function openTag(t) {
         selectedTags = Array.isArray(t) ? t.slice() : [t];
@@ -3092,7 +3243,7 @@ function parseApiResponse(raw) {
       var tdPick = null;
       function renderTagDetailView() {
         var b = sheetBody;
-        var titleStr = bTags.length ? bTags.join(" + ") : "Semua post";
+        var titleStr = bTags[0] === FY ? "Untuk Kamu" : (bTags.length ? bTags.join(" + ") : "Semua post");
         var head = el("div", "tdhead");
         head.appendChild(el("div", "tdtitle", titleStr));
         var sm = filterSummary();
@@ -3523,6 +3674,7 @@ function parseApiResponse(raw) {
             dialog("Hapus <b>" + offIds.size + "</b> salinan offline?", { ok: "Hapus", danger: true }, function () { clearOffline().then(function () { toast("Offline dihapus", "ok"); renderSettings(); }); });
           }));
         }
+        acts.appendChild(ipill("sparkle", "Reset Untuk Kamu", "", function () { taste = {}; dwellDone = {}; jset("pe_taste", taste); toast("Selera direset", "ok"); }));
         acts.appendChild(ipill("book", "Panduan", "", openGuide));
         sBox.appendChild(acts);
         b.appendChild(sBox);
@@ -3567,7 +3719,7 @@ function parseApiResponse(raw) {
         persist();
         return added;
       }
-      var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids"];
+      var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste"];
       function exportAll() {
         persist(); saveSeen();
         var data = {};
@@ -3596,6 +3748,8 @@ function parseApiResponse(raw) {
           Object.keys(tp).forEach(function (k) { var c = tp[k]; if (c && validId(c.id) && (!curP[k] || (curP[k].t || 0) < (c.t || 0))) curP[k] = c; });
           jset("pe_tagprog", curP);
         }
+        var ts = rd("pe_taste");
+        if (ts && typeof ts === "object" && !Array.isArray(ts)) { Object.keys(ts).forEach(function (k) { if (typeof ts[k] === "number" && !BANNED_TAG.test(k)) taste[k] = ts[k]; }); jset("pe_taste", taste); }
         var st = rd("pe_settings");
         if (st && typeof st === "object" && !Array.isArray(st)) {
           Object.keys(st).forEach(function (k) { if (Object.prototype.hasOwnProperty.call(S, k) && typeof st[k] === typeof S[k]) S[k] = st[k]; });
@@ -3735,7 +3889,7 @@ function parseApiResponse(raw) {
 
       var deb = null;
       input.addEventListener("focus", function () { try { input.select(); } catch (e) { } });
-      input.addEventListener("keydown", function (e) { if (e.key === "Enter") { clearTimeout(deb); input.blur(); exitPlaylist(); loadPost(); } });
+      input.addEventListener("keydown", function (e) { if (e.key === "Enter") { clearTimeout(deb); toggleMenu(false); input.blur(); exitPlaylist(); loadPost(); } });
       input.addEventListener("input", function () {
         clearTimeout(deb);
         deb = setTimeout(function () {
@@ -3747,6 +3901,7 @@ function parseApiResponse(raw) {
       function goToInput() {
         clearTimeout(deb);
         input.blur();
+        toggleMenu(false);
         var n = Number(input.value);
         if (validId(n)) {
           exitPlaylist();
@@ -3858,7 +4013,7 @@ function parseApiResponse(raw) {
         if (activeTag) {
           // tampilkan daftar yang sedang diputar
           ++bToken; bTags = activeTagsDetail.slice(); bPosts = tagPosts.slice(); bSet = new Set(tagSet);
-          bCursor = tagCursor || 0; bHasMore = tagHasMore; bLoading = false;
+          bCursor = tagCursor || 0; bHasMore = tagHasMore && !isForYou(); bLoading = false;
           openSheet("tags", "detail");
           return;
         }
@@ -3993,6 +4148,7 @@ function parseApiResponse(raw) {
         var ae = document.activeElement;
         if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA")) return;
         if (e.key === "Escape") {
+          toggleMenu(false);
           if (filterHubBackdrop && filterHubBackdrop.classList.contains("open")) { closeFilterHub(); return; }
           var gb = $("guideBackdrop");
           if (gb && gb.classList.contains("open")) closeGuide();
@@ -4022,7 +4178,7 @@ function parseApiResponse(raw) {
         else if (k === "j" || k === "J") seekBy(-5);
         else if (k === "l" || k === "L") seekBy(5);
         else if (k === "?") openGuide();
-        else if (k === "g" || k === "G") { e.preventDefault(); input.focus(); input.select(); }
+        else if (k === "g" || k === "G") { e.preventDefault(); toggleMenu(true); input.focus(); input.select(); }
       });
 
       document.addEventListener("keydown", function (e) {
@@ -4294,7 +4450,7 @@ function parseApiResponse(raw) {
         randomPost: randomPost, toggleAuto: toggleAuto, toggleFav: toggleFav,
         togglePopup: togglePopup, closePopup: closePopup, showNewRow: showNewRow, confirmNewPl: confirmNewPl,
         openSheet: openSheet, closeSheet: closeSheet, sheetBack: sheetBack,
-        download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, openComments: openComments, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
+        download: download, toggleFs: toggleFs, toggleFit: toggleFit, openTag: openTag, openInfo: openInfo, openComments: openComments, startForYou: startForYou, setFeed: setFeed, toggleMenu: toggleMenu, closeInfo: closeInfo, toggleTagWant: toggleTagWant, toggleTagBlock: toggleTagBlock,
         getSelectedTags: function () { return selectedTags; }, getBlacklistTags: function () { return blacklistTags; },
         dlgYes: dlgYes, dlgNo: dlgNo, leavePlaylist: leavePlaylist, goToInput: goToInput, openGuide: openGuide, closeGuide: closeGuide,
         toggleFilterHub: toggleFilterHub, closeFilterHub: closeFilterHub, setHubSort: setHubSort, applyFilterHub: applyFilterHub, setHubType: setHubType, pickTags: pickTags, pickBlockTags: pickBlockTags, resetFilter: resetFilter, toggleHubAi: toggleHubAi, toggleHubSkipSeen: toggleHubSkipSeen,

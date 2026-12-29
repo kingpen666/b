@@ -39,16 +39,23 @@
       </nav>
 
       <div class="tools">
+        <button class="tool" id="menuBtn" onclick="PE.toggleMenu()" title="Menu" aria-label="Menu" aria-expanded="false"><span data-ic="more"></span></button>
         <button class="backbtn" id="backBtn" onclick="PE.back()" title="Kembali ke posisi utama (B)" aria-label="Kembali"><span data-ic="back"></span></button>
+        <div class="feedtabs" role="tablist">
+          <button class="feedtab on" id="tabNormal" onclick="PE.setFeed(false)">Normal</button>
+          <button class="feedtab" id="tabForYou" onclick="PE.setFeed(true)">Untuk Kamu</button>
+        </div>
+        <button class="tool" id="panicBtn" title="Tahan untuk sembunyikan layar (`)" aria-label="Sembunyikan layar"><span data-ic="eyeOff"></span></button>
+      </div>
+      <div class="toolmenu" id="toolMenu" hidden>
         <div class="idbox-top" id="idBoxTop">
           <span class="idprefix">#</span>
           <input id="numberInput" type="number" inputmode="numeric" min="1" max="100000000" placeholder="ID" aria-label="Lompat ke ID post">
           <button class="idgo" onclick="PE.goToInput()" aria-label="Buka"><span data-ic="arrowRight"></span></button>
         </div>
-        <button class="tool" onclick="PE.randomPost()" title="Acak (R)" aria-label="Post acak"><span data-ic="dice"></span></button>
-        <button class="tool" id="gridBtn" onclick="PE.toggleGrid()" title="Galeri daftar aktif" aria-label="Galeri"><span data-ic="grid"></span></button>
-        <button class="tool hide-sm" id="fsBtn" onclick="PE.toggleFs()" title="Layar penuh" aria-label="Layar penuh"><span data-ic="expand"></span></button>
-        <button class="tool" id="panicBtn" title="Tahan untuk sembunyikan layar (`)" aria-label="Sembunyikan layar"><span data-ic="eyeOff"></span></button>
+        <button class="menuitem" onclick="PE.toggleMenu(false); PE.randomPost()"><span data-ic="dice"></span><span>Post acak</span></button>
+        <button class="menuitem" id="gridBtn" onclick="PE.toggleMenu(false); PE.toggleGrid()"><span data-ic="grid"></span><span>Galeri daftar aktif</span></button>
+        <button class="menuitem" id="fsBtn" onclick="PE.toggleMenu(false); PE.toggleFs()"><span data-ic="expand"></span><span>Layar penuh</span></button>
       </div>
     </header>
 
