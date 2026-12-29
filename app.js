@@ -2850,6 +2850,44 @@ var PE = (function () {
   // ===== Feed "For You": selera dihitung dan disimpan di perangkat ini saja =====
   var FY = "__foryou__", CUSTOM_LIST = "__custom__", taste = jget("pe_taste", {}), dwellT = null, dwellDone = {}, fyBusy = false;
   if (!taste || typeof taste !== "object" || Array.isArray(taste)) taste = {};
+  function cloneTaste(obj) {
+    var out = {};
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return out;
+    Object.keys(obj).forEach(function (k) {
+      if (typeof obj[k] === "number" && isFinite(obj[k]) && obj[k] !== 0) out[k] = obj[k];
+    });
+    return out;
+  }
+  var tasteDrafts = (function () {
+    var raw = jget("pe_taste_drafts", []);
+    if (!Array.isArray(raw)) raw = [];
+    return raw.filter(function (d) { return d && typeof d.id === "string" && typeof d.name === "string" && d.name.trim(); })
+      .map(function (d) { return { id: d.id, name: d.name.trim().slice(0, 28), weights: cloneTaste(d.weights), updatedAt: d.updatedAt || Date.now() }; });
+  })();
+  var tasteActiveId = lsGet("pe_taste_active") || "";
+  function ensureTasteDrafts() {
+    if (!tasteDrafts.length) {
+      tasteDrafts.push({ id: "default", name: "Default", weights: cloneTaste(taste), updatedAt: Date.now() });
+      tasteActiveId = "default";
+      jset("pe_taste_drafts", tasteDrafts);
+      lsSet("pe_taste_active", tasteActiveId);
+      return;
+    }
+    if (!tasteDrafts.some(function (d) { return d.id === tasteActiveId; })) {
+      tasteActiveId = tasteDrafts[0].id;
+      lsSet("pe_taste_active", tasteActiveId);
+    }
+  }
+  ensureTasteDrafts();
+  function activeTasteDraft() {
+    ensureTasteDrafts();
+    for (var i = 0; i < tasteDrafts.length; i++) if (tasteDrafts[i].id === tasteActiveId) return tasteDrafts[i];
+    return tasteDrafts[0];
+  }
+  function fyTitle() {
+    var d = activeTasteDraft();
+    return (d && d.name && d.name.toLowerCase() !== "default") ? ("For You · " + d.name) : "For You";
+  }
   function isForYou() { return activeTagsDetail[0] === FY; }
   function isCustomList() { return activeTagsDetail[0] === CUSTOM_LIST; }
   function startCustomList(title, list, startId, shuffle) {
@@ -2952,11 +2990,12 @@ var PE = (function () {
       if (!list.length) { toast("No new matching posts yet", "bad"); return; }
       if (!activePlaylistId && !activeTag) returnId = current;
       ++tagRequestToken;
-      activePlaylistId = null; activeTag = "For You"; activeTagsDetail = [FY];
+      var fyLbl = fyTitle();
+      activePlaylistId = null; activeTag = fyLbl; activeTagsDetail = [FY];
       tagPosts = list; tagSet = new Set(list); tagCursor = 0; tagHasMore = true; tagLoading = false;
       shuffleOn = false; playOrder = []; playCfg = currentCfg();
       closeAll(); loadPost(list[0], 0);
-      toast("For You", "ok");
+      toast(fyLbl, "ok");
     } catch (e) { toast(e.message || "Failed to build feed", "bad"); }
     finally { fyBusy = false; }
   }
@@ -4093,7 +4132,86 @@ var PE = (function () {
     flushTasteSave();
     bd.classList.remove("open");
   }
-  function saveTaste() { jset("pe_taste", taste); }
+  function saveTaste() {
+    jset("pe_taste", taste);
+    var d = activeTasteDraft();
+    if (d) {
+      d.weights = cloneTaste(taste);
+      d.updatedAt = Date.now();
+      jset("pe_taste_drafts", tasteDrafts);
+      lsSet("pe_taste_active", tasteActiveId);
+    }
+  }
+  function switchTasteDraft(id) {
+    flushTasteSave();
+    var target = null;
+    for (var i = 0; i < tasteDrafts.length; i++) if (tasteDrafts[i].id === id) { target = tasteDrafts[i]; break; }
+    if (!target || target.id === tasteActiveId) return;
+    var cur = activeTasteDraft();
+    if (cur) { cur.weights = cloneTaste(taste); cur.updatedAt = Date.now(); }
+    tasteActiveId = target.id;
+    taste = cloneTaste(target.weights);
+    dwellDone = {};
+    jset("pe_taste", taste);
+    jset("pe_taste_drafts", tasteDrafts);
+    lsSet("pe_taste_active", tasteActiveId);
+    if (activeTag && isForYou()) { activeTag = fyTitle(); updateChip(); }
+    renderTasteDashboard();
+    toast("Draft: " + target.name, "ok");
+  }
+  function newTasteDraft(copyCurrent) {
+    flushTasteSave();
+    var title = copyCurrent ? "Save current FYP as new draft" : "New blank FYP draft name";
+    var def = copyCurrent ? ((activeTasteDraft().name + " copy").slice(0, 28)) : "";
+    dialog(title, { input: true, value: def, ok: "Create" }, function (v) {
+      v = (v || "").trim().slice(0, 28);
+      if (!v) { toast("Name cannot be empty", "bad"); return; }
+      if (tasteDrafts.some(function (d) { return d.name.toLowerCase() === v.toLowerCase(); })) {
+        toast("Draft '" + v + "' already exists", "bad"); return;
+      }
+      var cur = activeTasteDraft();
+      if (cur) { cur.weights = cloneTaste(taste); cur.updatedAt = Date.now(); }
+      var nd = { id: "d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: v, weights: copyCurrent ? cloneTaste(taste) : {}, updatedAt: Date.now() };
+      tasteDrafts.push(nd);
+      tasteActiveId = nd.id;
+      taste = cloneTaste(nd.weights);
+      dwellDone = {};
+      saveTaste();
+      if (activeTag && isForYou()) { activeTag = fyTitle(); updateChip(); }
+      renderTasteDashboard();
+      toast("Draft '" + v + "' created", "ok");
+    });
+  }
+  function renameTasteDraft() {
+    var d = activeTasteDraft(); if (!d) return;
+    dialog("Rename FYP draft", { input: true, value: d.name, ok: "Save" }, function (v) {
+      v = (v || "").trim().slice(0, 28);
+      if (!v) { toast("Name cannot be empty", "bad"); return; }
+      if (tasteDrafts.some(function (x) { return x.id !== d.id && x.name.toLowerCase() === v.toLowerCase(); })) {
+        toast("Draft '" + v + "' already exists", "bad"); return;
+      }
+      d.name = v; d.updatedAt = Date.now();
+      jset("pe_taste_drafts", tasteDrafts);
+      if (activeTag && isForYou()) { activeTag = fyTitle(); updateChip(); }
+      renderTasteDashboard();
+      toast("Draft renamed", "ok");
+    });
+  }
+  function deleteTasteDraft() {
+    if (tasteDrafts.length <= 1) { toast("Keep at least 1 FYP draft", "bad"); return; }
+    var d = activeTasteDraft(); if (!d) return;
+    confirmDanger("Delete FYP draft <b>" + esc(d.name) + "</b>?", "Delete", function () {
+      flushTasteSave();
+      tasteDrafts = tasteDrafts.filter(function (x) { return x.id !== d.id; });
+      tasteActiveId = tasteDrafts[0].id;
+      taste = cloneTaste(tasteDrafts[0].weights);
+      dwellDone = {};
+      saveTaste();
+      if (activeTag && isForYou()) { activeTag = fyTitle(); updateChip(); }
+      renderTasteDashboard();
+      toast("Draft deleted", "ok");
+    });
+  }
   function scheduleTasteSave() {
     clearTimeout(tasteSaveT);
     tasteSaveT = setTimeout(saveTaste, 120);
@@ -4142,6 +4260,28 @@ var PE = (function () {
   function renderTasteDashboard() {
     var body = $("tasteBody"); if (!body) return;
     body.innerHTML = "";
+    ensureTasteDrafts();
+    var actDraft = activeTasteDraft();
+    var dBox = el("div", "td-drafts");
+    var dHead = el("div", "td-draft-head");
+    dHead.appendChild(el("span", "", "FYP Drafts (" + tasteDrafts.length + ")"));
+    dHead.appendChild(el("span", "", "Active: " + actDraft.name));
+    dBox.appendChild(dHead);
+    var dChips = el("div", "td-draft-chips");
+    tasteDrafts.forEach(function (d) {
+      var cb = el("button", "td-dchip" + (d.id === tasteActiveId ? " on" : ""), d.name);
+      cb.onclick = function () { switchTasteDraft(d.id); };
+      dChips.appendChild(cb);
+    });
+    dBox.appendChild(dChips);
+    var dActs = el("div", "td-draft-acts");
+    dActs.appendChild(ipill("copy", "Save as", "", function () { newTasteDraft(true); }));
+    dActs.appendChild(ipill("plus", "New blank", "", function () { newTasteDraft(false); }));
+    dActs.appendChild(ipill("edit", "Rename", "", renameTasteDraft));
+    if (tasteDrafts.length > 1) dActs.appendChild(ipill("trash", "Delete", "dng", deleteTasteDraft));
+    dBox.appendChild(dActs);
+    body.appendChild(dBox);
+
     var likedEl = el("b", "", "0"), mutedEl = el("b", "", "0"), favEl = el("b", "", "0");
     var stats = el("div", "td-stats");
     [[likedEl, "Liked tags"], [mutedEl, "Muted tags"], [favEl, "Favorites"]].forEach(function (s) {
@@ -4391,7 +4531,7 @@ var PE = (function () {
     persist();
     return added;
   }
-  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_presets", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste"];
+  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_presets", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste", "pe_taste_drafts", "pe_taste_active"];
   function exportAll() {
     persist(); saveSeen();
     var data = {};
@@ -4440,7 +4580,17 @@ var PE = (function () {
       jset("pe_tagprog", curP);
     }
     var ts = rd("pe_taste");
-    if (ts && typeof ts === "object" && !Array.isArray(ts)) { Object.keys(ts).forEach(function (k) { if (typeof ts[k] === "number") taste[k] = ts[k]; }); jset("pe_taste", taste); }
+    if (ts && typeof ts === "object" && !Array.isArray(ts)) { Object.keys(ts).forEach(function (k) { if (typeof ts[k] === "number") taste[k] = ts[k]; }); saveTaste(); }
+    var td = rd("pe_taste_drafts");
+    if (Array.isArray(td)) {
+      td.forEach(function (d) {
+        if (!d || typeof d.name !== "string" || !d.name.trim()) return;
+        if (!tasteDrafts.some(function (x) { return x.name.toLowerCase() === d.name.trim().toLowerCase(); })) {
+          tasteDrafts.push({ id: d.id || ("d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)), name: d.name.trim().slice(0, 28), weights: cloneTaste(d.weights), updatedAt: d.updatedAt || Date.now() });
+        }
+      });
+      jset("pe_taste_drafts", tasteDrafts);
+    }
     var st = rd("pe_settings");
     if (st && typeof st === "object" && !Array.isArray(st)) {
       Object.keys(st).forEach(function (k) { if (Object.prototype.hasOwnProperty.call(S, k) && typeof st[k] === typeof S[k]) S[k] = st[k]; });
