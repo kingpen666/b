@@ -248,6 +248,7 @@ var PE = (function () {
   }
   function dlgYes() { var v = dlgInput.value; dlgBackdrop.classList.remove("open"); var cb = dlgCb; dlgCb = null; if (cb) cb(v); }
   function dlgNo() { dlgBackdrop.classList.remove("open"); dlgCb = null; }
+  function confirmDanger(msg, okLabel, fn) { dialog(msg, { ok: okLabel || "Remove", danger: true }, fn); }
   dlgInput.addEventListener("keydown", function (e) { if (e.key === "Enter") dlgYes(); });
   function vibe(ms) { try { if (S.haptic !== false && navigator.vibrate) navigator.vibrate(ms || 8); } catch (e) { } }
 
@@ -934,11 +935,17 @@ var PE = (function () {
     rerender();
   }
   async function toggleOffline(id, btn) {
-    if (isOffline(id)) { await removeOffline(id); toast("Offline copy removed"); }
-    else {
-      toast("Saving offline…");
-      try { await saveOffline(id); toast("Saved offline", "ok"); } catch (e) { toast("Failed to save offline: " + (e.message || "error"), "bad"); }
+    if (isOffline(id)) {
+      confirmDanger("Remove offline copy of <b>#" + id + "</b>?", "Remove", function () {
+        removeOffline(id).then(function () {
+          toast("Offline copy removed");
+          if (btn) btn.innerHTML = ic("download") + "<span>Save offline</span>";
+        });
+      });
+      return;
     }
+    toast("Saving offline…");
+    try { await saveOffline(id); toast("Saved offline", "ok"); } catch (e) { toast("Failed to save offline: " + (e.message || "error"), "bad"); }
     if (btn) btn.innerHTML = ic(isOffline(id) ? "check" : "download") + "<span>" + (isOffline(id) ? "Saved offline (remove)" : "Save offline") + "</span>";
   }
   function autoOff(id) { if (S.autoOffline && !isOffline(id)) saveOffline(id).catch(function () { }); }
@@ -1122,8 +1129,18 @@ var PE = (function () {
   function toggleFav() {
     var p = getPL("pl_fav");
     if (!p) { p = { id: "pl_fav", name: "Favorites", postIds: [], last: null }; playlists.unshift(p); }
-    if (isIn(p, current)) { var sn = snapPlaylists(); removeFrom("pl_fav", current); undoable("Removed from Favorites", sn); learn(current, -3); }
-    else { addTo("pl_fav", current); learn(current, 3); toast("Added to Favorites", "ok"); vibe([12, 40, 18]); sfx("like"); autoOff(current); pulse($("favBtn"), "pop"); burstFrom($("favBtn"), 12); }
+    if (isIn(p, current)) {
+      confirmDanger("Remove post <b>#" + current + "</b> from <b>Favorites</b>?", "Remove", function () {
+        var sn = snapPlaylists();
+        removeFrom("pl_fav", current);
+        undoable("Removed from Favorites", sn);
+        learn(current, -3);
+        refreshBtns(); updateChip();
+        if (sheet.classList.contains("open")) rerender();
+      });
+      return;
+    }
+    addTo("pl_fav", current); learn(current, 3); toast("Added to Favorites", "ok"); vibe([12, 40, 18]); sfx("like"); autoOff(current); pulse($("favBtn"), "pop"); burstFrom($("favBtn"), 12);
     refreshBtns(); updateChip();
     if (sheet.classList.contains("open")) rerender();
   }
@@ -1807,7 +1824,16 @@ var PE = (function () {
       it.innerHTML = '<span class="ck">' + (inl ? ic("check") : "") + '</span><span class="nm">' + esc(pl.name) + '</span><span class="ct">' + pl.postIds.length + ' post</span>';
       it.onclick = function () {
         if (popupMode === "pick") { var cb = pickCb; closePopup(); if (cb) cb(pl); return; }
-        if (inl) { removeFrom(pl.id, popupPostId); toast("Removed from " + pl.name, "bad"); }
+        if (inl) {
+          var targetPid = popupPostId;
+          confirmDanger("Remove post <b>#" + targetPid + "</b> from <b>" + esc(pl.name) + "</b>?", "Remove", function () {
+            removeFrom(pl.id, targetPid);
+            toast("Removed from " + pl.name, "bad");
+            renderPopup(); refreshBtns(); updateChip();
+            if (sheet.classList.contains("open")) rerender();
+          });
+          return;
+        }
         else {
           addTo(pl.id, popupPostId); learn(popupPostId, 2); toast("Added to " + pl.name, "ok"); vibe(10);
           pulse($("plBtnAction"), "pop"); burstFrom($("plBtnAction"), 8, "w"); sfx("save");
@@ -1877,8 +1903,10 @@ var PE = (function () {
       if (navigator.share && id === current && currentURL) ia.appendChild(ipill("share", "Share", "", shareURL));
       if (id === current && currentURL) ia.appendChild(ipill("download", "Download", "", download));
       ia.appendChild(ipill("ban", "Show less", "", function () {
-        learn(id, -3); closeInfo(); toast("Got it, showing less like this", "ok");
-        if (id === current) change(1);
+        confirmDanger("Show fewer posts similar to <b>#" + id + "</b>?", "Show less", function () {
+          learn(id, -3); closeInfo(); toast("Got it, showing less like this", "ok");
+          if (id === current) change(1);
+        });
       }));
       ia.appendChild(ipill("expand", "Source", "", function () { window.open(pageUrl, "_blank", "noopener,noreferrer"); }));
     }
@@ -3074,14 +3102,22 @@ var PE = (function () {
     if (!blacklistTags.length) { bar.classList.remove("on"); return; }
     bar.classList.add("on");
     var chips = el("div", "tagbar-chips");
-    blacklistTags.forEach(function (t) { chips.appendChild(chipEl(t, "block", function () { toggleTagBlock(t); })); });
+    blacklistTags.forEach(function (t) {
+      chips.appendChild(chipEl(t, "block", function () {
+        confirmDanger("Remove tag <b>" + esc(t) + "</b> from blacklist?", "Remove", function () { toggleTagBlock(t); });
+      }));
+    });
     bar.appendChild(chips);
     var row = el("div", "tagbar-row");
     var ok = el("button", "bwide b-pri");
     ok.innerHTML = ic("check") + "<span>Done (" + blacklistTags.length + " hidden)</span>";
     ok.onclick = function () { closeSheet(); openFilterHub(); };
     var clr = el("button", "bwide b-sec", "Clear");
-    clr.onclick = function () { blacklistTags = []; saveBlacklist(); syncTagUI(); };
+    clr.onclick = function () {
+      confirmDanger("Clear all <b>" + blacklistTags.length + "</b> hidden tag(s) from blacklist?", "Clear", function () {
+        blacklistTags = []; saveBlacklist(); syncTagUI();
+      });
+    };
     row.appendChild(ok); row.appendChild(clr);
     bar.appendChild(row);
   }
@@ -3275,7 +3311,14 @@ var PE = (function () {
         };
         if (!blockMode) row.appendChild(go);
         row.onclick = function () {
-          if (blockMode) toggleTagBlock(normVal);
+          if (blockMode) {
+            var already = blacklistTags.indexOf(normVal) !== -1;
+            confirmDanger(
+              already ? ("Remove tag <b>" + esc(normVal) + "</b> from blacklist?") : ("Ban / blacklist tag <b>" + esc(normVal) + "</b>? All matching posts will be hidden."),
+              already ? "Remove" : "Ban",
+              function () { toggleTagBlock(normVal); }
+            );
+          }
           else toggleTagWant(normVal);
         };
         frag.appendChild(row);
@@ -3781,7 +3824,12 @@ var PE = (function () {
           if (selMode && sel[id] === 1) t.classList.add("sel");
           if (!selMode) {
             var x = el("button", "x"); x.innerHTML = ic("x");
-            x.onclick = function (e) { e.stopPropagation(); var snap = snapPlaylists(); removeFrom(p.id, id); rerender(); refreshBtns(); updateChip(); undoable("Removed from " + p.name, snap); };
+            x.onclick = function (e) {
+              e.stopPropagation();
+              confirmDanger("Remove post <b>#" + id + "</b> from <b>" + esc(p.name) + "</b>?", "Remove", function () {
+                var snap = snapPlaylists(); removeFrom(p.id, id); rerender(); refreshBtns(); updateChip(); undoable("Removed from " + p.name, snap);
+              });
+            };
             t.appendChild(x);
           }
           grid.appendChild(t);
@@ -3906,8 +3954,11 @@ var PE = (function () {
     sheetBody.appendChild(subnav("history"));
     var row = el("div", "arow");
     row.appendChild(ipill("trash", "Clear history", "dng", function () {
-      var hs = hist.slice(); hist = []; jset("pe_hist", hist); renderSheet();
-      toast("History cleared", "bad", { label: "Undo", fn: function () { hist = hs; jset("pe_hist", hist); rerender(); } });
+      if (!hist.length) { toast("No history to clear"); return; }
+      confirmDanger("Clear all <b>" + hist.length + "</b> history item(s)?", "Clear", function () {
+        var hs = hist.slice(); hist = []; jset("pe_hist", hist); renderSheet();
+        toast("History cleared", "bad", { label: "Undo", fn: function () { hist = hs; jset("pe_hist", hist); rerender(); } });
+      });
     }));
     sheetBody.appendChild(row);
     var grid = el("div", "grid"); sheetBody.appendChild(grid);
@@ -3963,7 +4014,11 @@ var PE = (function () {
     b.appendChild(setRow("Auto-offline Favorites", "Save a copy when liked", mkSwitch(!!S.autoOffline, function (v) { S.autoOffline = v; saveS(); }, "Auto-offline Favorites")));
 
     var pinBtn = hasPin()
-      ? ipill("trash", "Remove PIN", "dng", function () { lsSet("pe_pin", ""); toast("PIN removed", "ok"); renderSettings(); })
+      ? ipill("trash", "Remove PIN", "dng", function () {
+        confirmDanger("Remove your <b>PIN lock</b>?", "Remove", function () {
+          lsSet("pe_pin", ""); toast("PIN removed", "ok"); renderSettings();
+        });
+      })
       : ipill("edit", "Set PIN", "", setPinDialog);
     b.appendChild(setRow("PIN Lock", hasPin() ? "Enabled on lock screen" : "Tap dark screen 3× to unlock", pinBtn));
 
@@ -3986,9 +4041,11 @@ var PE = (function () {
     }));
     if (hasCustomR34Key()) {
       apiCtrls.appendChild(ipill("refresh", "Default", "", function () {
-        lsSet("pe_r34_uid", ""); lsSet("pe_r34_key", "");
-        rateLimitedUntil = 0; rateLimitStrikes = 0; tierCooldown = {}; tierLastReason = {}; apiRespCache.clear();
-        toast("Reverted to default API key", "ok"); renderSettings();
+        confirmDanger("Remove your custom API key and revert to the default shared key?", "Remove", function () {
+          lsSet("pe_r34_uid", ""); lsSet("pe_r34_key", "");
+          rateLimitedUntil = 0; rateLimitStrikes = 0; tierCooldown = {}; tierLastReason = {}; apiRespCache.clear();
+          toast("Reverted to default API key", "ok"); renderSettings();
+        });
       }));
     }
     b.appendChild(setRow("Rule34 API Key", hasCustomR34Key() ? ("Custom · UID " + getR34Uid()) : "Default (shared quota)", apiCtrls));
@@ -4005,14 +4062,20 @@ var PE = (function () {
 
     var acts = el("div", "arow");
     acts.appendChild(ipill("refresh", "Clear Cache", "pri", function () {
-      invalidateCache(); clearQueued();
-      alphaTagCache = {}; alphaDeepFetched = {};
-      lsSet("darknight_alpha_cache2", "{}"); lsSet("darknight_tagtypes", "{}");
-      toast("Cache cleared", "ok"); renderSettings();
+      confirmDanger("Clear RAM cache and cached tag lists?", "Clear", function () {
+        invalidateCache(); clearQueued();
+        alphaTagCache = {}; alphaDeepFetched = {};
+        lsSet("darknight_alpha_cache2", "{}"); lsSet("darknight_tagtypes", "{}");
+        toast("Cache cleared", "ok"); renderSettings();
+      });
     }));
     acts.appendChild(ipill("upload", "Export", "", exportAll));
     acts.appendChild(ipill("download", "Import", "", function () { $("importFile").click(); }));
-    acts.appendChild(ipill("eye", "Reset seen", "", function () { seenSet.clear(); saveSeen(); toast("Seen markers reset", "ok"); renderSettings(); }));
+    acts.appendChild(ipill("eye", "Reset seen", "", function () {
+      confirmDanger("Reset all <b>" + seenSet.size + "</b> seen markers?", "Reset", function () {
+        seenSet.clear(); saveSeen(); toast("Seen markers reset", "ok"); renderSettings();
+      });
+    }));
     if (offIds.size) {
       acts.appendChild(ipill("trash", "Clear offline", "dng", function () {
         dialog("Delete <b>" + offIds.size + "</b> offline copies?", { ok: "Delete", danger: true }, function () { clearOffline().then(function () { toast("Offline copies deleted", "ok"); renderSettings(); }); });
@@ -4023,20 +4086,20 @@ var PE = (function () {
     sBox.appendChild(acts);
     b.appendChild(sBox);
   }
-  var tasteTab = "top", tasteSearch = "";
+  var tasteTab = "top", tasteSearch = "", tasteSaveT = null;
   function closeTaste(e) {
     var bd = $("tasteBackdrop");
     if (!bd || (e && e.target !== bd)) return;
+    flushTasteSave();
     bd.classList.remove("open");
   }
   function saveTaste() { jset("pe_taste", taste); }
-  function adjustTaste(tag, delta) {
-    var k = normTag(tag); if (!k) return;
-    var cur = Object.prototype.hasOwnProperty.call(taste, k) ? taste[k] : 0;
-    var next = Math.max(-20, Math.min(50, cur + delta));
-    taste[k] = next;
-    saveTaste();
-    renderTasteDashboard();
+  function scheduleTasteSave() {
+    clearTimeout(tasteSaveT);
+    tasteSaveT = setTimeout(saveTaste, 120);
+  }
+  function flushTasteSave() {
+    if (tasteSaveT) { clearTimeout(tasteSaveT); tasteSaveT = null; saveTaste(); }
   }
   function tasteMediaStats() {
     var fav = getPL("pl_fav");
@@ -4065,28 +4128,43 @@ var PE = (function () {
     hd.appendChild(xb);
     box.appendChild(hd);
     box.appendChild(el("p", "td-subtitle", "Adjust weights to tune your For You feed."));
-    var body = el("div"); body.id = "tasteBody"; body.style.cssText = "display:flex;flex-direction:column;gap:10px;min-height:0;flex:1";
+    var body = el("div", "td-body"); body.id = "tasteBody";
     box.appendChild(body);
     bd.appendChild(box);
     document.body.appendChild(bd);
     return bd;
   }
+  function tasteToneClass(val, ty) {
+    if (val === 0) return "zero";
+    if (val < 0) return "neg";
+    return ty === 8 ? "artist" : (ty === 2 ? "copy" : "");
+  }
   function renderTasteDashboard() {
     var body = $("tasteBody"); if (!body) return;
     body.innerHTML = "";
-    var allKeys = Object.keys(taste).filter(function (k) { return typeof taste[k] === "number"; });
-    var likedCnt = allKeys.filter(function (k) { return taste[k] > 0; }).length;
-    var mutedCnt = allKeys.filter(function (k) { return taste[k] < 0; }).length;
-    var fav = getPL("pl_fav"), favCnt = fav ? fav.postIds.length : 0;
-
+    var likedEl = el("b", "", "0"), mutedEl = el("b", "", "0"), favEl = el("b", "", "0");
     var stats = el("div", "td-stats");
-    [[likedCnt, "Liked tags"], [mutedCnt, "Muted tags"], [favCnt, "Favorites"]].forEach(function (s) {
+    [[likedEl, "Liked tags"], [mutedEl, "Muted tags"], [favEl, "Favorites"]].forEach(function (s) {
       var st = el("div", "td-stat");
-      st.appendChild(el("b", "", String(s[0])));
+      st.appendChild(s[0]);
       st.appendChild(el("small", "", s[1]));
       stats.appendChild(st);
     });
     body.appendChild(stats);
+
+    function updateTasteStats() {
+      var likedCnt = 0, mutedCnt = 0;
+      Object.keys(taste).forEach(function (k) {
+        if (typeof taste[k] !== "number") return;
+        if (taste[k] > 0) likedCnt++;
+        else if (taste[k] < 0) mutedCnt++;
+      });
+      var fav = getPL("pl_fav");
+      likedEl.textContent = String(likedCnt);
+      mutedEl.textContent = String(mutedCnt);
+      favEl.textContent = String(fav ? fav.postIds.length : 0);
+    }
+    updateTasteStats();
 
     var ms = tasteMediaStats();
     if (ms.total > 0) {
@@ -4106,21 +4184,25 @@ var PE = (function () {
 
     var addRow = el("div", "td-add");
     var inp = el("input"); inp.type = "text"; inp.placeholder = "Filter or add tag to tune…"; inp.value = tasteSearch;
-    inp.addEventListener("input", function () {
-      tasteSearch = inp.value;
-      paintTasteList();
-    });
-    inp.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") {
-        var v = normTag(inp.value);
-        if (v) { tasteSearch = ""; inp.value = ""; adjustTaste(v, 5); toast("Boosted: " + v + " (+5)", "ok"); }
-      }
-    });
-    var boostBtn = ipill("plus", "Boost", "pri", function () {
+    function doBoost() {
       var v = normTag(inp.value);
       if (!v) { toast("Enter a tag name first"); return; }
-      tasteSearch = ""; inp.value = ""; adjustTaste(v, 5); toast("Boosted: " + v + " (+5)", "ok");
+      var cur = Object.prototype.hasOwnProperty.call(taste, v) ? taste[v] : 0;
+      taste[v] = Math.max(-20, Math.min(50, cur + 5));
+      saveTaste();
+      tasteSearch = ""; inp.value = "";
+      updateTasteStats();
+      paintTasteList(false);
+      toast("Boosted: " + v + " (+5)", "ok");
+    }
+    inp.addEventListener("input", function () {
+      tasteSearch = inp.value;
+      paintTasteList(false);
     });
+    inp.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") doBoost();
+    });
+    var boostBtn = ipill("plus", "Boost", "pri", doBoost);
     addRow.appendChild(inp); addRow.appendChild(boostBtn);
     body.appendChild(addRow);
 
@@ -4132,7 +4214,7 @@ var PE = (function () {
       bt.onclick = function () {
         tasteTab = t[0];
         tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
-        paintTasteList();
+        paintTasteList(false);
       };
       tBtns.push([t[0], bt]);
       fbar.appendChild(bt);
@@ -4141,8 +4223,31 @@ var PE = (function () {
 
     var list = el("div", "td-list");
     body.appendChild(list);
+    var curMaxAbs = 10;
 
-    function paintTasteList() {
+    function updateRowVisual(k, mf, scoreEl) {
+      var val = typeof taste[k] === "number" ? taste[k] : 0;
+      var ty = tagTypeMap[k] || 0;
+      var catCls = tasteToneClass(val, ty);
+      if (Math.abs(val) > curMaxAbs) curMaxAbs = Math.abs(val);
+      mf.className = catCls;
+      mf.style.width = val === 0 ? "0%" : (Math.min(100, Math.max(6, Math.round((Math.abs(val) / curMaxAbs) * 100))) + "%");
+      scoreEl.className = "td-score" + (catCls ? " " + catCls : "");
+      scoreEl.textContent = (val > 0 ? "+" : "") + val;
+      scoreEl.classList.add("pop");
+      clearTimeout(scoreEl._popT);
+      scoreEl._popT = setTimeout(function () { scoreEl.classList.remove("pop"); }, 140);
+    }
+
+    function showEmptyIfNeeded() {
+      if (list.querySelector(".td-row")) return;
+      var q = normTag(tasteSearch);
+      list.innerHTML = "";
+      list.appendChild(el("div", "empty", q ? "No matching tags. Tap Boost to add '" + q + "'." : (tasteTab === "muted" ? "No muted tags yet." : "Like a few posts or boost a tag above to shape For You.")));
+    }
+
+    function paintTasteList(keepScroll) {
+      var prevScroll = keepScroll ? list.scrollTop : 0;
       list.innerHTML = "";
       var q = normTag(tasteSearch);
       var rows = Object.keys(taste).filter(function (k) {
@@ -4158,12 +4263,12 @@ var PE = (function () {
       if (tasteTab === "muted") rows.sort(function (a, b) { return taste[a] - taste[b]; });
       else rows.sort(function (a, b) { return (taste[b] * tasteBoost(b)) - (taste[a] * tasteBoost(a)); });
       if (!rows.length) {
-        list.appendChild(el("div", "empty", q ? "No matching tags. Tap Boost to add '" + q + "'." : (tasteTab === "muted" ? "No muted tags yet." : "Like a few posts or boost a tag above to shape For You.")));
+        showEmptyIfNeeded();
         return;
       }
-      var maxAbs = Math.max(10, Math.abs(taste[rows[0]] || 0));
+      curMaxAbs = Math.max(10, Math.abs(taste[rows[0]] || 0));
       rows.slice(0, 60).forEach(function (k) {
-        var val = taste[k], neg = val < 0, ty = tagTypeMap[k] || 0;
+        var val = taste[k], ty = tagTypeMap[k] || 0;
         var row = el("div", "td-row");
         var main = el("button", "td-row-main");
         main.onclick = function () { closeTaste(); openTag(k); };
@@ -4174,38 +4279,65 @@ var PE = (function () {
         else if (ty === 2) top.appendChild(el("span", "td-cat copy", "Series"));
         main.appendChild(top);
         var mt = el("div", "td-meter");
-        var catCls = neg ? "neg" : (ty === 8 ? "artist" : (ty === 2 ? "copy" : ""));
+        var catCls = tasteToneClass(val, ty);
         var mf = el("i", catCls);
-        mf.style.width = Math.min(100, Math.max(6, Math.round((Math.abs(val) / maxAbs) * 100))) + "%";
+        mf.style.width = Math.min(100, Math.max(6, Math.round((Math.abs(val) / curMaxAbs) * 100))) + "%";
         mt.appendChild(mf);
         main.appendChild(mt);
         row.appendChild(main);
 
-        row.appendChild(el("span", "td-score" + (catCls ? " " + catCls : ""), (val > 0 ? "+" : "") + val));
+        var scoreEl = el("span", "td-score" + (catCls ? " " + catCls : ""), (val > 0 ? "+" : "") + val);
+        row.appendChild(scoreEl);
         var btns = el("div", "td-btns");
+        function step(delta) {
+          var cur = Object.prototype.hasOwnProperty.call(taste, k) ? taste[k] : 0;
+          taste[k] = Math.max(-20, Math.min(50, cur + delta));
+          scheduleTasteSave();
+          updateRowVisual(k, mf, scoreEl);
+          updateTasteStats();
+        }
         var mBtn = el("button", "", "−"); mBtn.title = "Decrease weight (-3)";
-        mBtn.onclick = function () { adjustTaste(k, -3); };
+        mBtn.onclick = function () { step(-3); };
         var pBtn = el("button", "", "+"); pBtn.title = "Increase weight (+3)";
-        pBtn.onclick = function () { adjustTaste(k, 3); };
+        pBtn.onclick = function () { step(3); };
         var bBtn = el("button", "dng"); bBtn.innerHTML = ic("ban"); bBtn.title = "Hide / Blacklist tag";
         bBtn.onclick = function () {
-          if (blacklistTags.indexOf(k) === -1) { blacklistTags.push(k); saveBlacklist(); syncTagUI(); }
-          delete taste[k]; saveTaste(); toast("Blacklisted: " + k, "bad"); renderTasteDashboard();
+          confirmDanger("Ban / blacklist tag <b>" + esc(k) + "</b>? Matching posts will be hidden everywhere.", "Ban", function () {
+            if (blacklistTags.indexOf(k) === -1) { blacklistTags.push(k); saveBlacklist(); syncTagUI(); }
+            delete taste[k]; saveTaste();
+            if (row.parentNode) row.parentNode.removeChild(row);
+            updateTasteStats();
+            showEmptyIfNeeded();
+            toast("Blacklisted: " + k, "bad");
+          });
         };
         var xBtn = el("button", "dng"); xBtn.innerHTML = ic("x"); xBtn.title = "Remove from taste profile";
-        xBtn.onclick = function () { delete taste[k]; saveTaste(); renderTasteDashboard(); };
+        xBtn.onclick = function () {
+          confirmDanger("Remove tag <b>" + esc(k) + "</b> from your taste profile?", "Remove", function () {
+            delete taste[k]; saveTaste();
+            if (row.parentNode) row.parentNode.removeChild(row);
+            updateTasteStats();
+            showEmptyIfNeeded();
+            toast("Removed: " + k, "ok");
+          });
+        };
         btns.appendChild(mBtn); btns.appendChild(pBtn); btns.appendChild(bBtn); btns.appendChild(xBtn);
         row.appendChild(btns);
         list.appendChild(row);
       });
+      if (keepScroll) list.scrollTop = prevScroll;
     }
-    paintTasteList();
+    paintTasteList(false);
 
     var foot = el("div", "td-foot");
     var rst = el("button", "bwide b-sec", "Reset taste");
     rst.onclick = function () {
       dialog("Reset all learned taste weights for <b>For You</b>?", { ok: "Reset", danger: true }, function () {
-        taste = {}; dwellDone = {}; saveTaste(); toast("Taste profile reset", "ok"); renderTasteDashboard();
+        clearTimeout(tasteSaveT); tasteSaveT = null;
+        taste = {}; dwellDone = {}; saveTaste();
+        updateTasteStats();
+        paintTasteList(false);
+        toast("Taste profile reset", "ok");
       });
     };
     var go = el("button", "bwide b-pri", "Open For You");
@@ -4655,8 +4787,10 @@ var PE = (function () {
         del.setAttribute("aria-label", "Delete preset " + pr.name);
         del.onclick = function (e) {
           e.stopPropagation();
-          filterPresets = filterPresets.filter(function (x) { return x.id !== pr.id; });
-          savePresets(); renderFilterHub(); toast("Preset deleted", "ok");
+          confirmDanger("Delete preset <b>" + esc(pr.name) + "</b>?", "Delete", function () {
+            filterPresets = filterPresets.filter(function (x) { return x.id !== pr.id; });
+            savePresets(); renderFilterHub(); toast("Preset deleted", "ok");
+          });
         };
         wrap.appendChild(run); wrap.appendChild(del);
         pBox.appendChild(wrap);
@@ -4670,7 +4804,11 @@ var PE = (function () {
     if (fhBlockTagChips) {
       fhBlockTagChips.innerHTML = "";
       if (!blacklistTags.length) fhBlockTagChips.appendChild(el("span", "fh-empty", "No hidden tags."));
-      else blacklistTags.forEach(function (t) { fhBlockTagChips.appendChild(chipEl(t, "block", function () { toggleTagBlock(t); })); });
+      else blacklistTags.forEach(function (t) {
+        fhBlockTagChips.appendChild(chipEl(t, "block", function () {
+          confirmDanger("Remove tag <b>" + esc(t) + "</b> from blacklist?", "Remove", function () { toggleTagBlock(t); });
+        }));
+      });
     }
   }
 
@@ -4692,16 +4830,19 @@ var PE = (function () {
   function addHubBlockTag() {
     if (!fhBlockInput) return;
     var v = normTag(fhBlockInput.value); if (!v) return;
-    if (blacklistTags.indexOf(v) === -1) blacklistTags.push(v);
-    var si = selectedTags.indexOf(v); if (si !== -1) selectedTags.splice(si, 1);
-    fhBlockInput.value = ""; saveBlacklist(); syncTagUI();
-    if (fhBlockTagChips) renderFilterHub();
+    confirmDanger("Ban / blacklist tag <b>" + esc(v) + "</b>? All matching posts will be hidden.", "Ban", function () {
+      if (blacklistTags.indexOf(v) === -1) blacklistTags.push(v);
+      var si = selectedTags.indexOf(v); if (si !== -1) selectedTags.splice(si, 1);
+      fhBlockInput.value = ""; saveBlacklist(); syncTagUI();
+      if (fhBlockTagChips) renderFilterHub();
+      toast("Blacklisted: " + v, "bad");
+    });
   }
   if (fhTagInput) fhTagInput.addEventListener("keydown", function (e) { if (e.key === "Enter") addHubTag(); });
   if (fhBlockInput) fhBlockInput.addEventListener("keydown", function (e) { if (e.key === "Enter") addHubBlockTag(); });
 
   function saveFilterPreset() {
-    var defName = selectedTags.length ? selectedTags.slice(0, 2).join(" + ") : (tagSortMode === "hot" ? "Hot" : (tagSortMode === "popular" ? "Top" : (tagSortMode === "oldest" ? "Lama" : "Newest")));
+    var defName = selectedTags.length ? selectedTags.slice(0, 2).join(" + ") : (tagSortMode === "hot" ? "Hot" : (tagSortMode === "popular" ? "Top" : (tagSortMode === "oldest" ? "Old" : "Newest")));
     if (tagTypeFilter === 1) defName += " · Vid";
     else if (tagTypeFilter === 0) defName += " · Img";
     dialog("Save filter preset", { input: true, value: defName.slice(0, 32), ok: "Save" }, function (v) {
@@ -4733,9 +4874,11 @@ var PE = (function () {
     applyFilterHub();
   }
   function resetFilter() {
-    tagSortMode = "newest"; tagTypeFilter = null; selectedTags = []; blacklistTags = []; saveBlacklist();
-    S.filterAi = false; S.skipSeen = false; saveS();
-    syncTagUI(); renderFilterHub(); toast("Filters reset", "ok");
+    confirmDanger("Reset all filters and clear <b>" + blacklistTags.length + "</b> blacklisted tag(s)?", "Reset", function () {
+      tagSortMode = "newest"; tagTypeFilter = null; selectedTags = []; blacklistTags = []; saveBlacklist();
+      S.filterAi = false; S.skipSeen = false; saveS();
+      syncTagUI(); renderFilterHub(); toast("Filters reset", "ok");
+    });
   }
 
   async function applyFilterHub() {
