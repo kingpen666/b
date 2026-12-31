@@ -58,7 +58,9 @@ var PE = (function () {
     book: '<path d="M4 5a2 2 0 0 1 2-2h5v16H6a2 2 0 0 0-2 2z"/><path d="M20 5a2 2 0 0 0-2-2h-5v16h5a2 2 0 0 1 2 2z"/>',
     refresh: '<path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 4v3h-3M6 20v-3h3"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c7 0 11 6 11 6a17.6 17.6 0 0 1-3.2 3.7M6.7 6.7C3.7 8.4 1 12 1 12s4 6 11 6c1.5 0 2.9-.3 4.1-.8M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-    bookmark: '<path d="M6 3.5A1.5 1.5 0 0 1 7.5 2h9A1.5 1.5 0 0 1 18 3.5V21l-6-4-6 4z"/>'
+    bookmark: '<path d="M6 3.5A1.5 1.5 0 0 1 7.5 2h9A1.5 1.5 0 0 1 18 3.5V21l-6-4-6 4z"/>',
+    pin: '<path d="M12 17v5M9 10.8V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v5.8l2 2.2v2H7v-2z"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>'
   };
   function ic(n) {
     var fill = n === "heartfill" || n === "bookmarkfill";
@@ -186,8 +188,86 @@ var PE = (function () {
   }
   var tagView = "list", popularTagsCache = [], searchedTags = [], tagSearchTerm = "";
   var sheetTab = "playlist", plView = "list", plDetailId = null;
-  var selMode = false, sel = {}, plShown = 120, sortAsc = true, selCountEl = null;
+  var selMode = false, coverPickMode = false, sel = {}, plShown = 120, sortAsc = true, selCountEl = null;
   var plFilter = "all", plSearch = "", plFilterForId = null;
+  var histFilter = "all", histSearch = "";
+  var follows = (function () {
+    var a = jget("pe_follows", []);
+    if (!Array.isArray(a)) return [];
+    return a.filter(function (x) { return x && typeof x.tag === "string" && x.tag.trim(); }).map(function (x) {
+      return {
+        tag: String(x.tag).trim().toLowerCase().replace(/\s+/g, "_"),
+        lastId: validId(x.lastId) ? x.lastId : 0,
+        latestId: validId(x.latestId) ? x.latestId : 0,
+        hasNew: !!x.hasNew,
+        checkedAt: x.checkedAt || 0
+      };
+    }).slice(0, 120);
+  })();
+  var followChecking = false;
+  function saveFollows() { jset("pe_follows", follows); }
+  function findFollow(tag) {
+    var k = normTag(tag);
+    for (var i = 0; i < follows.length; i++) if (follows[i].tag === k) return follows[i];
+    return null;
+  }
+  function hasFollowUpdates() { return follows.some(function (f) { return f.hasNew; }); }
+  function followTag(tag, seenId) {
+    var k = normTag(tag); if (!k) return false;
+    var ex = findFollow(k);
+    if (ex) {
+      if (validId(seenId) && seenId > ex.lastId) { ex.lastId = seenId; ex.hasNew = false; saveFollows(); }
+      return false;
+    }
+    var lid = validId(seenId) ? seenId : 0;
+    follows.unshift({ tag: k, lastId: lid, latestId: lid, hasNew: false, checkedAt: lid ? Date.now() : 0 });
+    follows = follows.slice(0, 120);
+    saveFollows(); refreshBadges();
+    return true;
+  }
+  function markFollowSeen(tag, topId) {
+    var f = findFollow(tag);
+    if (!f) return;
+    var changed = false;
+    if (validId(topId) && topId > f.lastId) { f.lastId = topId; changed = true; }
+    if (validId(topId) && topId > f.latestId) { f.latestId = topId; changed = true; }
+    if (f.hasNew) { f.hasNew = false; changed = true; }
+    if (changed) { saveFollows(); refreshBadges(); }
+  }
+  async function checkFollowUpdates() {
+    if (followChecking) { toast("Already checking updates…"); return; }
+    if (!follows.length) { toast("Follow a tag first"); return; }
+    followChecking = true;
+    if (sheet.classList.contains("open") && sheetTab === "following") renderSheet();
+    var foundNew = 0, checked = 0;
+    toast("Checking " + follows.length + " followed tag(s)…");
+    try {
+      for (var i = 0; i < follows.length; i++) {
+        if (Date.now() < rateLimitedUntil) { toast("Rate limit active, stopped early", "bad"); break; }
+        var f = follows[i];
+        try {
+          var rows = await rule34ApiFetch({ page: "dapi", s: "post", q: "index", tags: f.tag, limit: 1, _prio: false });
+          checked++;
+          f.checkedAt = Date.now();
+          if (Array.isArray(rows) && rows[0] && rows[0].id) {
+            var newest = Number(rows[0].id);
+            metaCacheSet(newest, rows[0]);
+            f.latestId = newest;
+            if (f.lastId > 0 && newest > f.lastId) { f.hasNew = true; foundNew++; }
+            else if (!f.lastId) { f.lastId = newest; f.hasNew = false; }
+          }
+        } catch (e) {
+          if (e && (e.message === "HTTP 429" || e.message === "Rate limited")) { toast("Rate limit active, try again shortly", "bad"); break; }
+        }
+        if (i + 1 < follows.length) await sleep(350);
+      }
+    } finally {
+      followChecking = false;
+      saveFollows(); refreshBadges();
+      if (sheet.classList.contains("open") && sheetTab === "following") renderSheet();
+    }
+    if (checked) toast(foundNew ? (foundNew + " tag(s) have new posts!") : "All followed tags are up to date", "ok");
+  }
   var filterPresets = (function () {
     var a = jget("pe_presets", []);
     if (!Array.isArray(a)) return [];
@@ -955,7 +1035,14 @@ var PE = (function () {
     var out = [];
     arr.forEach(function (p) {
       if (p && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.postIds))
-        out.push({ id: p.id, name: p.name, postIds: uniq(p.postIds.filter(validId)), last: validId(p.last) ? p.last : null });
+        out.push({
+          id: p.id,
+          name: p.name,
+          postIds: uniq(p.postIds.filter(validId)),
+          last: validId(p.last) ? p.last : null,
+          pinned: !!p.pinned,
+          coverId: validId(p.coverId) ? p.coverId : null
+        });
     });
     return out;
   }
@@ -1036,8 +1123,10 @@ var PE = (function () {
   }
   function toggleMenu(open) {
     var m = $("toolMenu"); if (!m) return;
-    var show = typeof open === "boolean" ? open : m.hidden;
-    m.hidden = !show; $("menuBtn").setAttribute("aria-expanded", String(show));
+    var show = typeof open === "boolean" ? open : !m.classList.contains("open");
+    m.classList.toggle("open", show);
+    m.setAttribute("aria-hidden", String(!show));
+    $("menuBtn").setAttribute("aria-expanded", String(show));
   }
   document.addEventListener("pointerdown", function (e) { if (!e.target.closest("#toolMenu, #menuBtn")) toggleMenu(false); }, true);
   function setFeed(forYou) {
@@ -3090,9 +3179,10 @@ var PE = (function () {
   }
   function refreshBadges() {
     try {
-      var f = filterSummary().length > 0, fb = $("filterBtn"), tb = $("tagBtn");
+      var f = filterSummary().length > 0, fb = $("filterBtn"), tb = $("tagBtn"), plb = $("bnPlaylist");
       if (fb) fb.classList.toggle("dot", f);
       if (tb) tb.classList.toggle("dot", selectedTags.length > 0);
+      if (plb) plb.classList.toggle("dot", hasFollowUpdates());
     } catch (e) { }
   }
   function syncTagUI() {
@@ -3573,6 +3663,22 @@ var PE = (function () {
     }));
     row.appendChild(ipill("filter", "Filter", "", function () { openFilterHub(); }));
     if (bTags[0] === FY) row.appendChild(ipill("sparkle", "Tune Taste", "", openTasteDashboard));
+    else if (bTags.length === 1) {
+      var singleTag = bTags[0];
+      if (bPosts.length) markFollowSeen(singleTag, bPosts[0]);
+      var isFl = !!findFollow(singleTag);
+      row.appendChild(ipill("bell", isFl ? "Following" : "Follow", isFl ? "pri" : "", function () {
+        if (findFollow(singleTag)) {
+          confirmDanger("Unfollow tag <b>" + esc(singleTag) + "</b>?", "Unfollow", function () {
+            follows = follows.filter(function (x) { return x.tag !== normTag(singleTag); });
+            saveFollows(); refreshBadges(); renderSheet(); toast("Unfollowed: " + singleTag, "ok");
+          });
+        } else {
+          followTag(singleTag, bPosts[0] || 0);
+          renderSheet(); toast("Following: " + singleTag, "ok");
+        }
+      }));
+    }
     row.appendChild(ipill("plus", "To playlist", "", function () {
       dialog("Save <b>" + bPosts.length + "</b> loaded posts to a playlist?", { ok: "Save" }, function () { saveTagAsPlaylist(titleStr); });
     }));
@@ -3611,7 +3717,7 @@ var PE = (function () {
   }
   function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = lead(txt); return e; }
   function pill(txt, cls, fn) { var b = el("button", "pill " + (cls || ""), txt); b.onclick = fn; return b; }
-  function resetSel() { selMode = false; sel = {}; plShown = 120; }
+  function resetSel() { selMode = false; coverPickMode = false; sel = {}; plShown = 120; }
   // ===== Hanya SATU overlay (panel / Filter Hub / info / panduan / popup) yang boleh aktif =====
   var hubReturn = null; // panel yang sedang terbuka saat Filter Hub dibuka, dipulihkan bila Filter Hub dibatalkan
   function closeOverlays(except) {
@@ -3630,7 +3736,7 @@ var PE = (function () {
   function syncNavActive() {
     var isOpen = sheet && sheet.classList.contains("open");
     var hubOpen = !!(filterHubBackdrop && filterHubBackdrop.classList.contains("open"));
-    var cur = hubOpen ? "filter" : (isOpen ? (sheetTab === "history" ? "playlist" : sheetTab) : "stream");
+    var cur = hubOpen ? "filter" : (isOpen ? ((sheetTab === "history" || sheetTab === "following") ? "playlist" : sheetTab) : "stream");
     var bns = { stream: $("bnStream"), tags: $("tagBtn"), playlist: $("bnPlaylist"), filter: $("filterBtn"), settings: $("bnSettings") };
     for (var k in bns) { if (bns[k]) bns[k].classList.toggle("active", k === cur); }
   }
@@ -3653,7 +3759,7 @@ var PE = (function () {
   }
   function navTo(tab) {
     var open = sheet.classList.contains("open");
-    if (open && (sheetTab === tab || (tab === "playlist" && sheetTab === "history"))) closeSheet(); else openSheet(tab);
+    if (open && (sheetTab === tab || (tab === "playlist" && (sheetTab === "history" || sheetTab === "following")))) closeSheet(); else openSheet(tab);
   }
   function sheetBack() {
     if (sheetTab === "playlist" && plView === "detail") { plView = "list"; plDetailId = null; resetSel(); renderSheet(); }
@@ -3678,15 +3784,16 @@ var PE = (function () {
     thumbObs.observe(d);
   }
   function renderSheet() {
-    var labelMap = { tags: "Tags", playlist: "Library", history: "History", settings: "Settings" };
+    var labelMap = { tags: "Tags", playlist: "Library", following: "Following", history: "History", settings: "Settings" };
     sheet.setAttribute("aria-label", (labelMap[sheetTab] || "") + " Panel");
-    var stEl = $("sheetTitle"); if (stEl) stEl.textContent = { tags: "Explore", playlist: "Library", history: "Library", settings: "Settings" }[sheetTab] || "";
+    var stEl = $("sheetTitle"); if (stEl) stEl.textContent = { tags: "Explore", playlist: "Library", following: "Library", history: "Library", settings: "Settings" }[sheetTab] || "";
     sheetBackBtn.disabled = !((sheetTab === "playlist" && plView === "detail") || (sheetTab === "tags" && tagView === "detail"));
     if (moreObs) moreObs.disconnect();
     if (thumbObs) thumbObs.disconnect();
     sheetBody.innerHTML = "";
     if (sheetTab === "tags") renderTagsView();
     else if (sheetTab === "playlist") plView === "list" ? renderPlList() : renderPlDetail();
+    else if (sheetTab === "following") renderFollowing();
     else if (sheetTab === "history") renderHistory();
     else renderSettings();
   }
@@ -3734,8 +3841,11 @@ var PE = (function () {
   }
   function subnav(active) {
     var s = el("div", "subnav");
-    [["playlist", "Playlist"], ["history", "History"]].forEach(function (x) {
-      var bt = el("button", x[0] === active ? "on" : "", x[1]);
+    [["playlist", "Playlists"], ["following", "Following"], ["history", "History"]].forEach(function (x) {
+      var bt = el("button", x[0] === active ? "on" : "");
+      bt.appendChild(el("span", "", x[1]));
+      if (x[0] === "following" && hasFollowUpdates()) bt.appendChild(el("i", "sn-dot"));
+      else if (x[0] === "following" && follows.length) bt.appendChild(el("span", "sn-cnt", String(follows.length)));
       bt.onclick = function () {
         if (x[0] === active) return;
         sheetTab = x[0]; if (x[0] === "playlist") { plView = "list"; plDetailId = null; }
@@ -3760,10 +3870,13 @@ var PE = (function () {
       grid.appendChild(pe);
       return;
     }
-    playlists.forEach(function (pl) {
+    var orderedPls = playlists.slice().sort(function (a, b) {
+      return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+    });
+    orderedPls.forEach(function (pl) {
       var card = el("div", "card"), cv = el("div", "cv", "");
       if (pl.postIds.length) {
-        var covId = pl.last && isIn(pl, pl.last) ? pl.last : pl.postIds[0];
+        var covId = (pl.coverId && isIn(pl, pl.coverId)) ? pl.coverId : (pl.last && isIn(pl, pl.last) ? pl.last : pl.postIds[0]);
         var im = new Image(); im.loading = "lazy"; im.alt = "";
         var meta = postMetaCache.get(covId), tm = thumbMeta.get(covId);
         if (meta && meta.preview_url) {
@@ -3778,21 +3891,31 @@ var PE = (function () {
         im.onerror = function () { if (im.parentNode) im.parentNode.removeChild(im); var fb = el("span"); fb.innerHTML = ic("layers"); cv.insertBefore(fb, cv.firstChild); };
         cv.appendChild(im);
       } else cv.innerHTML = ic("layers");
+      if (pl.pinned) {
+        var pb = el("span", "pin-badge"); pb.innerHTML = ic("pin"); pb.title = "Pinned";
+        cv.appendChild(pb);
+      }
       var play = el("button", "play"); play.innerHTML = ic("play"); play.onclick = function (e) { e.stopPropagation(); startPlaylist(pl.id); };
       var menu = el("button", "menu"); menu.innerHTML = ic("more");
       var acts = el("div", "acts");
+      var bPin = el("button", ""); bPin.innerHTML = ic("pin") + "<span>" + (pl.pinned ? "Unpin" : "Pin to top") + "</span>";
+      bPin.onclick = function (e) {
+        e.stopPropagation();
+        pl.pinned = !pl.pinned; persist(); rerender();
+        toast(pl.pinned ? ("Pinned: " + pl.name) : ("Unpinned: " + pl.name), "ok");
+      };
       var b1 = el("button", ""); b1.innerHTML = ic("shuffle") + "<span>Shuffle play</span>"; b1.onclick = function (e) { e.stopPropagation(); startPlaylist(pl.id, null, true); };
       var b2 = el("button", ""); b2.innerHTML = ic("edit") + "<span>Rename</span>"; b2.onclick = function (e) { e.stopPropagation(); renamePlaylist(pl.id); };
       var b3 = el("button", "d"); b3.innerHTML = ic("trash") + "<span>Delete</span>"; b3.onclick = function (e) { e.stopPropagation(); deletePlaylist(pl.id); };
       var b4 = el("button", ""); b4.innerHTML = ic("x") + "<span>Close</span>"; b4.onclick = function (e) { e.stopPropagation(); acts.classList.remove("show"); };
-      [b1, b2, b3, b4].forEach(function (b) { acts.appendChild(b); });
+      [bPin, b1, b2, b3, b4].forEach(function (b) { acts.appendChild(b); });
       menu.onclick = function (e) {
         e.stopPropagation();
         Array.prototype.forEach.call(grid.querySelectorAll(".acts.show"), function (a) { a.classList.remove("show"); });
         acts.classList.add("show");
       };
       cv.appendChild(play); cv.appendChild(menu); cv.appendChild(acts);
-      var info = el("div", "ci"); info.appendChild(el("div", "cn", pl.name)); info.appendChild(el("div", "cm", pl.postIds.length + " post"));
+      var info = el("div", "ci"); info.appendChild(el("div", "cn", pl.name)); info.appendChild(el("div", "cm", pl.postIds.length + " post" + (pl.postIds.length === 1 ? "" : "s")));
       card.appendChild(cv); card.appendChild(info);
       card.onclick = function () { plView = "detail"; plDetailId = pl.id; resetSel(); renderSheet(); };
       grid.appendChild(card);
@@ -3844,12 +3967,33 @@ var PE = (function () {
           infoEl.textContent = txt;
         }
       }
-      if (!ids.length) { grid.appendChild(el("div", "empty", "Playlist is empty. Swipe right on a post to add one.")); return; }
-      if (!shownList.length) { grid.appendChild(el("div", "empty", "No posts match this filter.")); return; }
+      if (!ids.length) {
+        var pe0 = el("div", "empty-box"); pe0.style.gridColumn = "1 / -1";
+        var pi0 = el("div", "e-ico"); pi0.innerHTML = ic("layers");
+        pe0.appendChild(pi0);
+        pe0.appendChild(el("b", "", "Playlist is empty"));
+        pe0.appendChild(el("span", "", "Save posts from the viewer or swipe right to add them here."));
+        grid.appendChild(pe0);
+        return;
+      }
+      if (!shownList.length) {
+        var pe1 = el("div", "empty-box"); pe1.style.gridColumn = "1 / -1";
+        var pi1 = el("div", "e-ico"); pi1.innerHTML = ic("search");
+        pe1.appendChild(pi1);
+        pe1.appendChild(el("b", "", "No matching posts"));
+        pe1.appendChild(el("span", "", "Try clearing the search query or switching filter tabs."));
+        grid.appendChild(pe1);
+        return;
+      }
       var upto = Math.min(shownList.length, plShown);
       for (var i = 0; i < upto; i++) {
         (function (id) {
           var t = thumb(id, function () {
+            if (coverPickMode) {
+              p.coverId = id; persist(); coverPickMode = false;
+              renderSheet(); toast("Cover set to #" + id, "ok");
+              return;
+            }
             if (selMode) {
               if (sel[id]) delete sel[id]; else sel[id] = 1;
               t.classList.toggle("sel", sel[id] === 1);
@@ -3861,7 +4005,11 @@ var PE = (function () {
             }
           });
           if (selMode && sel[id] === 1) t.classList.add("sel");
-          if (!selMode) {
+          if (p.coverId === id) {
+            t.classList.add("cover-cur");
+            if (coverPickMode) t.appendChild(el("span", "cover-badge", "COVER"));
+          }
+          if (!selMode && !coverPickMode) {
             var x = el("button", "x"); x.innerHTML = ic("x");
             x.onclick = function (e) {
               e.stopPropagation();
@@ -3900,8 +4048,24 @@ var PE = (function () {
       r2.appendChild(ipill("shuffle", "Randomize", "", function () { shuffleArr(ids); persist(); rerender(); }));
       r2.appendChild(ipill("download", "ZIP", "", function () { zipPlaylist(p, curFiltered().list); }));
       r2.appendChild(ipill("layers", "Offline", "", function () { saveOfflineMany(curFiltered().list.slice()); }));
+      r2.appendChild(ipill("pin", p.pinned ? "Pinned" : "Pin", p.pinned ? "pri" : "", function () {
+        p.pinned = !p.pinned; persist(); rerender();
+        toast(p.pinned ? "Pinned to top" : "Unpinned", "ok");
+      }));
+      if (ids.length) r2.appendChild(ipill("star", "Cover", coverPickMode ? "pri" : "", function () {
+        coverPickMode = !coverPickMode; renderSheet();
+      }));
       r2.appendChild(ipill("edit", "Rename", "", function () { renamePlaylist(p.id); }));
       sheetBody.appendChild(r2);
+      if (coverPickMode) {
+        var cb = el("div", "cover-bar");
+        cb.appendChild(el("span", "", "Tap any post below to set as cover"));
+        var cActs = el("div", "arow");
+        if (p.coverId) cActs.appendChild(pill("Auto", "", function () { p.coverId = null; persist(); coverPickMode = false; renderSheet(); toast("Cover reset to auto", "ok"); }));
+        cActs.appendChild(pill("Done", "pri", function () { coverPickMode = false; renderSheet(); }));
+        cb.appendChild(cActs);
+        sheetBody.appendChild(cb);
+      }
       infoEl = el("div", "selinfo", "");
       sheetBody.appendChild(infoEl);
     } else {
@@ -3989,9 +4153,102 @@ var PE = (function () {
       if (activePlaylistId === p.id && !p.postIds.length) exitPlaylist();
     });
   }
+  function renderFollowing() {
+    sheetBody.appendChild(subnav("following"));
+    var addRow = el("div", "fl-add");
+    var inp = el("input"); inp.type = "text"; inp.placeholder = "Follow artist or tag (comma for multi)…";
+    function doAddFollow() {
+      var tags = uniq((inp.value || "").split(",").map(normTag).filter(Boolean));
+      if (!tags.length) { toast("Enter a tag name first"); return; }
+      var added = 0;
+      tags.forEach(function (t) { if (followTag(t, 0)) added++; });
+      inp.value = "";
+      renderSheet();
+      toast(added ? ("Following " + (added === 1 ? tags[0] : (added + " tags"))) : "Already following", added ? "ok" : "");
+    }
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") doAddFollow(); });
+    addRow.appendChild(inp);
+    addRow.appendChild(ipill("plus", "Follow", "pri", doAddFollow));
+    sheetBody.appendChild(addRow);
+
+    if (follows.length) {
+      var topRow = el("div", "arow");
+      topRow.appendChild(ipill("refresh", followChecking ? "Checking…" : "Check updates", "pri", checkFollowUpdates));
+      if (hasFollowUpdates()) {
+        topRow.appendChild(ipill("check", "Mark all read", "", function () {
+          follows.forEach(function (f) { f.hasNew = false; if (f.latestId > f.lastId) f.lastId = f.latestId; });
+          saveFollows(); refreshBadges(); renderSheet(); toast("All marked as read", "ok");
+        }));
+      }
+      sheetBody.appendChild(topRow);
+    }
+
+    var list = el("div", "fl-list");
+    sheetBody.appendChild(list);
+    if (!follows.length) {
+      var fe = el("div", "empty-box");
+      var fico = el("div", "e-ico"); fico.innerHTML = ic("bell");
+      fe.appendChild(fico);
+      fe.appendChild(el("b", "", "No followed tags yet"));
+      fe.appendChild(el("span", "", "Follow your favorite artists, characters, or tags to check for new posts anytime."));
+      list.appendChild(fe);
+      return;
+    }
+
+    var sorted = follows.slice().sort(function (a, b) {
+      if (a.hasNew !== b.hasNew) return a.hasNew ? -1 : 1;
+      return a.tag.localeCompare(b.tag);
+    });
+    sorted.forEach(function (f) {
+      var row = el("div", "fl-row");
+      var main = el("button", "fl-main");
+      main.onclick = function () {
+        markFollowSeen(f.tag, f.latestId || f.lastId);
+        openTag(f.tag);
+      };
+      var top = el("div", "fl-top");
+      top.appendChild(el("span", "fl-nm", f.tag));
+      var ty = tagTypeMap[f.tag] || 0;
+      if (ty === 8) top.appendChild(el("span", "td-cat artist", "Artist"));
+      else if (ty === 4) top.appendChild(el("span", "td-cat char", "Char"));
+      else if (ty === 2) top.appendChild(el("span", "td-cat copy", "Series"));
+      if (f.hasNew) top.appendChild(el("span", "fl-new", "NEW"));
+      main.appendChild(top);
+      var subTxt = f.latestId ? ("Latest #" + f.latestId) : "Not checked yet";
+      if (f.checkedAt) subTxt += " · " + fmtUpload(f.checkedAt);
+      main.appendChild(el("div", "fl-sub", subTxt));
+      row.appendChild(main);
+
+      var acts = el("div", "fl-acts");
+      var go = el("button", ""); go.innerHTML = ic("play"); go.title = "Open tag";
+      go.onclick = function () { markFollowSeen(f.tag, f.latestId || f.lastId); openTag(f.tag); };
+      var del = el("button", "dng"); del.innerHTML = ic("x"); del.title = "Unfollow";
+      del.onclick = function () {
+        confirmDanger("Unfollow tag <b>" + esc(f.tag) + "</b>?", "Unfollow", function () {
+          follows = follows.filter(function (x) { return x.tag !== f.tag; });
+          saveFollows(); refreshBadges(); renderSheet(); toast("Unfollowed: " + f.tag, "ok");
+        });
+      };
+      acts.appendChild(go); acts.appendChild(del);
+      row.appendChild(acts);
+      list.appendChild(row);
+    });
+  }
   function renderHistory() {
     sheetBody.appendChild(subnav("history"));
+    function filteredHist() {
+      var q = (histSearch || "").trim().toLowerCase().replace(/^#/, "");
+      if (histFilter === "all" && !q) return { list: hist.slice(), active: false };
+      return { list: hist.filter(function (id) { return plMatchFilter(id, histFilter, q); }), active: true };
+    }
     var row = el("div", "arow");
+    if (hist.length) {
+      row.appendChild(ipill("play", "Play", "pri", function () {
+        var f = filteredHist();
+        if (!f.list.length) { toast("No matching posts", "bad"); return; }
+        startCustomList(f.active ? "History (filter)" : "History", f.list, null, false);
+      }));
+    }
     row.appendChild(ipill("trash", "Clear history", "dng", function () {
       if (!hist.length) { toast("No history to clear"); return; }
       confirmDanger("Clear all <b>" + hist.length + "</b> history item(s)?", "Clear", function () {
@@ -4000,9 +4257,62 @@ var PE = (function () {
       });
     }));
     sheetBody.appendChild(row);
-    var grid = el("div", "grid"); sheetBody.appendChild(grid);
-    if (!hist.length) { grid.appendChild(el("div", "empty", "No history yet.")); return; }
-    hist.forEach(function (id) { grid.appendChild(thumb(id, function () { exitPlaylist(); closeSheet(); loadPost(id, 0); })); });
+
+    var grid = el("div", "grid");
+    function paintHistGrid() {
+      grid.innerHTML = "";
+      if (!hist.length) {
+        var he = el("div", "empty-box"); he.style.gridColumn = "1 / -1";
+        var hico = el("div", "e-ico"); hico.innerHTML = ic("clock");
+        he.appendChild(hico);
+        he.appendChild(el("b", "", "No history yet"));
+        he.appendChild(el("span", "", "Posts you view will appear here automatically."));
+        grid.appendChild(he);
+        return;
+      }
+      var f = filteredHist();
+      if (!f.list.length) {
+        var he2 = el("div", "empty-box"); he2.style.gridColumn = "1 / -1";
+        var hi2 = el("div", "e-ico"); hi2.innerHTML = ic("search");
+        he2.appendChild(hi2);
+        he2.appendChild(el("b", "", "No matching history"));
+        he2.appendChild(el("span", "", "Try clearing the search query or switching filter tabs."));
+        grid.appendChild(he2);
+        return;
+      }
+      f.list.forEach(function (id) {
+        grid.appendChild(thumb(id, function () { exitPlaylist(); closeSheet(); loadPost(id, 0); }));
+      });
+    }
+
+    if (hist.length) {
+      var tools = el("div", "pl-tools");
+      var fbar = el("div", "pl-fbar");
+      var modes = [["all", "All"], ["vid", "Video"], ["img", "Image"], ["offline", "Offline"]];
+      var fBtns = [];
+      modes.forEach(function (m) {
+        var fb = el("button", histFilter === m[0] ? "on" : "", m[1]);
+        fb.onclick = function () {
+          histFilter = m[0];
+          fBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === histFilter); });
+          paintHistGrid();
+        };
+        fBtns.push([m[0], fb]);
+        fbar.appendChild(fb);
+      });
+      tools.appendChild(fbar);
+      var sinp = el("input", "pl-search");
+      sinp.type = "search"; sinp.placeholder = "Search #ID or cached tags…"; sinp.value = histSearch;
+      var sT = null;
+      sinp.addEventListener("input", function () {
+        histSearch = sinp.value;
+        clearTimeout(sT); sT = setTimeout(paintHistGrid, 140);
+      });
+      tools.appendChild(sinp);
+      sheetBody.appendChild(tools);
+    }
+    sheetBody.appendChild(grid);
+    paintHistGrid();
   }
   function setRow(label, sub, ctrl) {
     var r = el("div", "setrow"), l = el("div"); l.appendChild(el("label", "", label));
@@ -4011,16 +4321,31 @@ var PE = (function () {
   }
   function seg(opts, val, cb) {
     var w = el("div", "seg");
-    opts.forEach(function (o) { var b = el("button", o[0] === val ? "on" : "", o[1]); b.onclick = function () { cb(o[0]); renderSheet(); }; w.appendChild(b); });
+    var btns = [];
+    opts.forEach(function (o) {
+      var b = el("button", o[0] === val ? "on" : "", o[1]);
+      b.onclick = function () {
+        cb(o[0]);
+        btns.forEach(function (x) { x[1].classList.toggle("on", x[0] === o[0]); });
+      };
+      btns.push([o[0], b]);
+      w.appendChild(b);
+    });
     return w;
   }
   function mkSwitch(val, cb, label) {
-    var b = el("button", "switch" + (val ? " on" : ""));
+    var cur = !!val;
+    var b = el("button", "switch" + (cur ? " on" : ""));
     b.setAttribute("role", "switch");
-    b.setAttribute("aria-checked", val ? "true" : "false");
+    b.setAttribute("aria-checked", cur ? "true" : "false");
     if (label) b.setAttribute("aria-label", label);
     b.innerHTML = "<i></i>";
-    b.onclick = function () { cb(!val); renderSheet(); };
+    b.onclick = function () {
+      cur = !cur;
+      b.classList.toggle("on", cur);
+      b.setAttribute("aria-checked", cur ? "true" : "false");
+      cb(cur);
+    };
     return b;
   }
   function renderSettings() {
@@ -4250,6 +4575,7 @@ var PE = (function () {
     box.appendChild(body);
     bd.appendChild(box);
     document.body.appendChild(bd);
+    bindDragClose(box, bd, [box.querySelector(".grab"), hd], function () { closeTaste(); });
     return bd;
   }
   function tasteToneClass(val, ty) {
@@ -4323,27 +4649,43 @@ var PE = (function () {
     }
 
     var addRow = el("div", "td-add");
-    var inp = el("input"); inp.type = "text"; inp.placeholder = "Filter or add tag to tune…"; inp.value = tasteSearch;
-    function doBoost() {
-      var v = normTag(inp.value);
-      if (!v) { toast("Enter a tag name first"); return; }
-      var cur = Object.prototype.hasOwnProperty.call(taste, v) ? taste[v] : 0;
-      taste[v] = Math.max(-20, Math.min(50, cur + 5));
+    var inp = el("input"); inp.type = "text"; inp.placeholder = "Add/filter tag (comma for multi)…"; inp.value = tasteSearch;
+    function applyAddTags(delta) {
+      var raw = (inp.value || "").split(",").map(normTag).filter(Boolean);
+      var tags = uniq(raw);
+      if (!tags.length) { toast("Enter tag name(s) first"); return; }
+      tags.forEach(function (v) {
+        var cur = Object.prototype.hasOwnProperty.call(taste, v) ? taste[v] : 0;
+        taste[v] = Math.max(-20, Math.min(50, cur + delta));
+      });
       saveTaste();
       tasteSearch = ""; inp.value = "";
+      if (delta < 0 && tasteTab !== "muted") {
+        tasteTab = "muted";
+        tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
+      } else if (delta > 0 && tasteTab === "muted") {
+        tasteTab = "top";
+        tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
+      }
       updateTasteStats();
       paintTasteList(false);
-      toast("Boosted: " + v + " (+5)", "ok");
+      var lbl = delta > 0 ? "Boosted" : "Muted";
+      toast(tags.length === 1 ? (lbl + ": " + tags[0] + " (" + (delta > 0 ? "+" : "") + delta + ")") : (lbl + " " + tags.length + " tags"), "ok");
     }
     inp.addEventListener("input", function () {
       tasteSearch = inp.value;
       paintTasteList(false);
     });
     inp.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") doBoost();
+      if (e.key === "Enter") applyAddTags(5);
     });
-    var boostBtn = ipill("plus", "Boost", "pri", doBoost);
-    addRow.appendChild(inp); addRow.appendChild(boostBtn);
+    var boostBtn = el("button", "pill pri td-ico-btn", "+");
+    boostBtn.title = "Add / Boost tag (+5)"; boostBtn.setAttribute("aria-label", "Add or boost tag (+5)");
+    boostBtn.onclick = function () { applyAddTags(5); };
+    var muteBtn = el("button", "pill dng td-ico-btn", "−");
+    muteBtn.title = "Add / Mute tag (-5)"; muteBtn.setAttribute("aria-label", "Add or mute tag (-5)");
+    muteBtn.onclick = function () { applyAddTags(-5); };
+    addRow.appendChild(inp); addRow.appendChild(boostBtn); addRow.appendChild(muteBtn);
     body.appendChild(addRow);
 
     var fbar = el("div", "pl-fbar");
@@ -4361,9 +4703,49 @@ var PE = (function () {
     });
     body.appendChild(fbar);
 
+    var metaRow = el("div", "td-list-meta");
+    var metaCount = el("span", "", "");
+    var delShownBtn = ipill("trash", "Delete shown", "dng", function () {
+      var keys = getFilteredTasteKeys();
+      if (!keys.length) return;
+      var scope = normTag(tasteSearch) ? ("filtered tag(s)") : (tasteTab + " tag(s)");
+      confirmDanger("Delete <b>" + keys.length + "</b> " + scope + " from this FYP draft?", "Delete", function () {
+        keys.forEach(function (k) { delete taste[k]; });
+        saveTaste();
+        updateTasteStats();
+        paintTasteList(false);
+        toast("Deleted " + keys.length + " taste tag(s)", "ok");
+      });
+    });
+    metaRow.appendChild(metaCount);
+    metaRow.appendChild(delShownBtn);
+    body.appendChild(metaRow);
+
     var list = el("div", "td-list");
     body.appendChild(list);
     var curMaxAbs = 10;
+
+    function getFilteredTasteKeys() {
+      var q = normTag(tasteSearch);
+      var rows = Object.keys(taste).filter(function (k) {
+        if (typeof taste[k] !== "number" || taste[k] === 0) return false;
+        if (q && k.indexOf(q) === -1) return false;
+        var ty = tagTypeMap[k] || 0;
+        if (tasteTab === "muted") return taste[k] < 0;
+        if (tasteTab === "artist") return taste[k] > 0 && ty === 8;
+        if (tasteTab === "char") return taste[k] > 0 && ty === 4;
+        if (tasteTab === "copy") return taste[k] > 0 && ty === 2;
+        return taste[k] > 0;
+      });
+      if (tasteTab === "muted") rows.sort(function (a, b) { return taste[a] - taste[b]; });
+      else rows.sort(function (a, b) { return (taste[b] * tasteBoost(b)) - (taste[a] * tasteBoost(a)); });
+      return rows;
+    }
+
+    function updateMetaRow(cnt) {
+      metaRow.style.display = cnt > 0 ? "flex" : "none";
+      metaCount.textContent = cnt + " tag" + (cnt === 1 ? "" : "s") + " shown";
+    }
 
     function updateRowVisual(k, mf, scoreEl) {
       var val = typeof taste[k] === "number" ? taste[k] : 0;
@@ -4380,28 +4762,19 @@ var PE = (function () {
     }
 
     function showEmptyIfNeeded() {
-      if (list.querySelector(".td-row")) return;
+      var rem = list.querySelectorAll(".td-row").length;
+      updateMetaRow(rem);
+      if (rem) return;
       var q = normTag(tasteSearch);
       list.innerHTML = "";
-      list.appendChild(el("div", "empty", q ? "No matching tags. Tap Boost to add '" + q + "'." : (tasteTab === "muted" ? "No muted tags yet." : "Like a few posts or boost a tag above to shape For You.")));
+      list.appendChild(el("div", "empty", q ? "No matching tags. Tap + to boost or − to mute '" + q + "'." : (tasteTab === "muted" ? "No muted tags yet." : "Like a few posts or add a tag above to shape For You.")));
     }
 
     function paintTasteList(keepScroll) {
       var prevScroll = keepScroll ? list.scrollTop : 0;
       list.innerHTML = "";
-      var q = normTag(tasteSearch);
-      var rows = Object.keys(taste).filter(function (k) {
-        if (typeof taste[k] !== "number" || taste[k] === 0) return false;
-        if (q && k.indexOf(q) === -1) return false;
-        var ty = tagTypeMap[k] || 0;
-        if (tasteTab === "muted") return taste[k] < 0;
-        if (tasteTab === "artist") return taste[k] > 0 && ty === 8;
-        if (tasteTab === "char") return taste[k] > 0 && ty === 4;
-        if (tasteTab === "copy") return taste[k] > 0 && ty === 2;
-        return taste[k] > 0;
-      });
-      if (tasteTab === "muted") rows.sort(function (a, b) { return taste[a] - taste[b]; });
-      else rows.sort(function (a, b) { return (taste[b] * tasteBoost(b)) - (taste[a] * tasteBoost(a)); });
+      var rows = getFilteredTasteKeys();
+      updateMetaRow(rows.length);
       if (!rows.length) {
         showEmptyIfNeeded();
         return;
@@ -4525,13 +4898,26 @@ var PE = (function () {
       var isFav = pl.id === "pl_fav" || (cleanName.toLowerCase() === "favorit" || cleanName.toLowerCase() === "favorites");
       var ex = isFav ? getPL("pl_fav") : null;
       if (!ex) playlists.forEach(function (x) { if (String(x.name).toLowerCase() === cleanName.toLowerCase()) ex = x; });
-      if (ex) { ids.forEach(function (i) { if (!isIn(ex, i)) { ex.postIds.push(i); added++; } }); }
-      else { playlists.push({ id: isFav ? "pl_fav" : genId(), name: isFav ? "Favorites" : cleanName, postIds: ids, last: null }); added += ids.length; }
+      if (ex) {
+        ids.forEach(function (i) { if (!isIn(ex, i)) { ex.postIds.push(i); added++; } });
+        if (pl.pinned) ex.pinned = true;
+        if (!ex.coverId && validId(pl.coverId) && isIn(ex, pl.coverId)) ex.coverId = pl.coverId;
+      } else {
+        playlists.push({
+          id: isFav ? "pl_fav" : genId(),
+          name: isFav ? "Favorites" : cleanName,
+          postIds: ids,
+          last: null,
+          pinned: !!pl.pinned,
+          coverId: (validId(pl.coverId) && ids.indexOf(pl.coverId) !== -1) ? pl.coverId : null
+        });
+        added += ids.length;
+      }
     });
     persist();
     return added;
   }
-  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_presets", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste", "pe_taste_drafts", "pe_taste_active"];
+  var BACKUP_KEYS = ["playlists_v1", "pe_settings", "pe_blacklist", "pe_presets", "pe_follows", "pe_hist", "pe_tag_checkpoints", "pe_tagprog", "pe_seen", "pe_anchor_post", "lastPost", "pe_offline_ids", "pe_taste", "pe_taste_drafts", "pe_taste_active"];
   function exportAll() {
     persist(); saveSeen();
     var data = {};
@@ -4564,6 +4950,13 @@ var PE = (function () {
       });
       filterPresets = filterPresets.slice(0, 30);
       savePresets();
+    }
+    var fl = rd("pe_follows");
+    if (Array.isArray(fl)) {
+      fl.forEach(function (f) {
+        if (!f || typeof f.tag !== "string") return;
+        followTag(f.tag, validId(f.lastId) ? f.lastId : 0);
+      });
     }
     var hs = rd("pe_hist"); if (Array.isArray(hs)) { hist = uniq(hs.filter(validId).concat(hist)).slice(0, 60); jset("pe_hist", hist); }
     var sn = rd("pe_seen"); if (Array.isArray(sn)) { sn.filter(validId).forEach(function (i) { seenSet.add(i); }); saveSeen(); }
@@ -5125,6 +5518,50 @@ var PE = (function () {
   // Desktop: panel = drawer kanan, geser-turun untuk menutup hanya berlaku di HP
   var wideMq = window.matchMedia("(min-width: 1024px)");
   function isWide() { return wideMq.matches; }
+  function bindDragClose(panel, backdrop, handles, onClose) {
+    if (!panel || !handles || !handles.length) return;
+    var y0 = 0, dy = 0, drag = false, lastY = 0, lastT = 0, vel = 0;
+    function begin(y) { y0 = y; dy = 0; vel = 0; lastY = y; lastT = performance.now(); drag = true; panel.style.transition = "none"; }
+    function moveTo(y) {
+      dy = Math.max(0, y - y0);
+      var t = performance.now(); if (t > lastT) vel = (y - lastY) / (t - lastT); lastY = y; lastT = t;
+      panel.style.transform = "translateY(" + dy + "px)";
+      if (backdrop) backdrop.style.opacity = String(Math.max(0, 1 - dy / 360));
+    }
+    function finish() {
+      if (!drag) return; drag = false;
+      panel.style.transition = ""; panel.style.transform = "";
+      if (backdrop) backdrop.style.opacity = "";
+      if (dy > 90 || (dy > 28 && vel > 0.55)) onClose();
+    }
+    handles.forEach(function (n) {
+      if (!n) return;
+      var down = false, sy = 0, pid = null;
+      n.addEventListener("pointerdown", function (e) { if (e.pointerType === "mouse" && e.button !== 0) return; down = true; sy = e.clientY; pid = e.pointerId; });
+      n.addEventListener("pointermove", function (e) {
+        if (!down || e.pointerId !== pid) return;
+        if (!drag) {
+          if (e.clientY - sy < 6 || isWide()) return;
+          begin(sy); try { n.setPointerCapture(pid); } catch (er) { }
+        }
+        moveTo(e.clientY);
+      });
+      function up(e) { if (e.pointerId !== pid) return; down = false; finish(); }
+      n.addEventListener("pointerup", up);
+      n.addEventListener("pointercancel", up);
+    });
+  }
+  var fhEl = $("filterHub");
+  if (fhEl) bindDragClose(fhEl, filterHubBackdrop, [fhEl.querySelector(".grab"), fhEl.querySelector(".shead")], function () { closeFilterHub(); });
+  [
+    [infoBackdrop, function () { closeInfo(); }],
+    [$("guideBackdrop"), function () { closeGuide(); }],
+    [popupBackdrop, function () { closePopup(); }]
+  ].forEach(function (pair) {
+    if (!pair[0]) return;
+    var bx = pair[0].querySelector(".box");
+    if (bx) bindDragClose(bx, pair[0], [bx.querySelector(".grab"), bx.querySelector(".mhead")], pair[1]);
+  });
   (function sheetDrag() {
     var y0 = 0, dy = 0, drag = false, lastY = 0, lastT = 0, vel = 0;
     var grab = sheet.querySelector(".grab"), shead = sheet.querySelector(".shead");
