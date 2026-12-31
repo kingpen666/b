@@ -26,9 +26,12 @@
 <body>
   <div class="app">
 
-    <!-- TOPBAR: clean minimal header -->
-    <header class="topbar">
-      <div class="brand"><span class="brand-name">darknight</span></div>
+    <!-- DESKTOP LEFT SIDEBAR / MOBILE BOTTOM NAV -->
+    <aside class="sidebar" aria-label="Sidebar">
+      <div class="sb-brand">
+        <span class="brand-name">darknight</span>
+        <span class="brand-dot" aria-hidden="true"></span>
+      </div>
 
       <nav class="app-nav" id="appNav" aria-label="Main navigation">
         <button class="nav-item active" id="bnStream" onclick="PE.closeAll()"><span class="ic" data-ic="play"></span><span>Stream</span></button>
@@ -38,72 +41,116 @@
         <button class="nav-item" id="bnSettings" onclick="PE.navTo('settings')"><span class="ic" data-ic="gear"></span><span>Settings</span></button>
       </nav>
 
-      <div class="tools">
-        <button class="tool" id="menuBtn" onclick="PE.toggleMenu()" title="Menu" aria-label="Menu" aria-expanded="false"><span data-ic="more"></span></button>
-        <button class="backbtn" id="backBtn" onclick="PE.back()" title="Back to main position (B)" aria-label="Back"><span data-ic="back"></span></button>
+      <div class="sb-tools" aria-label="Quick tools">
+        <div class="sb-sec">Quick Tools</div>
+        <div class="idbox-top sb-idbox">
+          <span class="idprefix">#</span>
+          <input id="numberInputDesktop" type="number" inputmode="numeric" min="1" max="100000000" placeholder="Jump ID…" aria-label="Jump to post ID">
+          <button class="idgo" onclick="PE.goToInput('desktop')" aria-label="Open"><span data-ic="arrowRight"></span></button>
+        </div>
+        <button class="sb-btn" onclick="PE.randomPost()"><span data-ic="dice"></span><span>Random post</span></button>
+        <button class="sb-btn" onclick="PE.toggleGrid()"><span data-ic="grid"></span><span>Active gallery</span></button>
+        <button class="sb-btn" onclick="PE.openTaste()"><span data-ic="sparkle"></span><span>FYP Drafts &amp; Tune</span></button>
+        <button class="sb-btn" onclick="PE.toggleFs()"><span data-ic="expand"></span><span>Fullscreen</span></button>
+      </div>
+
+      <div class="sb-foot">
+        <button class="sb-btn sb-panic" id="panicBtnDesktop" title="Hold to hide screen (`)" aria-label="Hide screen">
+          <span data-ic="eyeOff"></span><span>Privacy Lock</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <!-- TOPBAR: clean 3-zone header (mobile: direct tools + feed; desktop: feed + draft cue) -->
+      <header class="topbar">
+        <div class="tb-left">
+          <button class="tool tb-mob" id="idJumpBtn" onclick="PE.toggleIdPopover()" title="Jump to post ID (G)" aria-label="Jump to post ID" aria-expanded="false"><span class="mono id-hash">#</span></button>
+          <button class="tool tb-mob" id="randTopBtn" onclick="PE.randomPost()" title="Random post (R)" aria-label="Random post"><span data-ic="dice"></span></button>
+          <button class="backbtn" id="backBtn" onclick="PE.back()" title="Back to main position (B)" aria-label="Back"><span data-ic="back"></span></button>
+        </div>
+
         <div class="feedtabs" role="tablist">
           <button class="feedtab on" id="tabNormal" onclick="PE.setFeed(false)">Normal</button>
-          <button class="feedtab" id="tabForYou" onclick="PE.setFeed(true)">For You</button>
+          <button class="feedtab" id="tabForYou" onclick="PE.setFeed(true)"><span>For You</span><span class="fy-cue" id="fyCue" data-ic="sparkle"></span></button>
         </div>
-        <button class="tool" id="panicBtn" title="Hold to hide screen (`)" aria-label="Hide screen"><span data-ic="eyeOff"></span></button>
-      </div>
-      <div class="toolmenu" id="toolMenu" aria-hidden="true">
-        <div class="idbox-top" id="idBoxTop">
-          <span class="idprefix">#</span>
-          <input id="numberInput" type="number" inputmode="numeric" min="1" max="100000000" placeholder="ID" aria-label="Jump to post ID">
-          <button class="idgo" onclick="PE.goToInput()" aria-label="Open"><span data-ic="arrowRight"></span></button>
-        </div>
-        <button class="menuitem" onclick="PE.toggleMenu(false); PE.randomPost()"><span data-ic="dice"></span><span>Random post</span></button>
-        <button class="menuitem" id="gridBtn" onclick="PE.toggleMenu(false); PE.toggleGrid()"><span data-ic="grid"></span><span>Active list gallery</span></button>
-        <button class="menuitem" id="fsBtn" onclick="PE.toggleMenu(false); PE.toggleFs()"><span data-ic="expand"></span><span>Fullscreen</span></button>
-      </div>
-    </header>
 
-    <!-- VIEWER -->
-    <main class="viewer">
-      <div class="stage-wrapper">
-        <div class="stage" id="stage">
-          <div class="swipe-layer" id="swipeLayer">
-            <div class="zoom-layer" id="zoomLayer"><span id="status">Pick a post number</span></div>
+        <div class="tb-right">
+          <button class="tool tb-mob" id="gridBtn" onclick="PE.toggleGrid()" title="Active gallery" aria-label="Active gallery"><span data-ic="grid"></span></button>
+          <button class="tool tb-mob" id="panicBtn" title="Hold to hide screen (`)" aria-label="Hide screen"><span data-ic="eyeOff"></span></button>
+          <button class="fy-draft-pill tb-desk" id="deskDraftBtn" onclick="PE.openTaste()" title="FYP Drafts &amp; Tag Tuning">
+            <span data-ic="sparkle"></span><span id="deskDraftName">Default</span>
+          </button>
+        </div>
+
+        <!-- Inline #ID Jump Popover (Mobile) -->
+        <div class="id-popover" id="idPopover" aria-hidden="true">
+          <div class="idbox-top">
+            <span class="idprefix">#</span>
+            <input id="numberInput" type="number" inputmode="numeric" min="1" max="100000000" placeholder="Enter post ID…" aria-label="Jump to post ID">
+            <button class="idgo" onclick="PE.goToInput()" aria-label="Open"><span data-ic="arrowRight"></span></button>
+          </div>
+          <button class="idpop-close" onclick="PE.toggleIdPopover(false)" aria-label="Close"><span data-ic="x"></span></button>
+        </div>
+      </header>
+
+      <!-- VIEWER -->
+      <main class="viewer">
+        <div class="stage-wrapper">
+          <div class="stage" id="stage">
+            <div class="swipe-layer" id="swipeLayer">
+              <div class="zoom-layer" id="zoomLayer"><span id="status">Pick a post number</span></div>
+            </div>
+
+            <div class="hint l" id="hintL"><span class="h-ico" data-ic="trash"></span><span>Remove</span></div>
+            <div class="hint r" id="hintR"><span class="h-ico" data-ic="plus"></span><span>Save</span></div>
+            <div class="hintv d" id="hintD"><span class="h-ico" data-ic="arrowUp"></span><span>Next</span></div>
+            <div class="hintv u" id="hintU"><span class="h-ico" data-ic="arrowDown"></span><span>Previous</span></div>
+
+            <div class="autobar" id="autoBar"><div class="fill" id="autoFill"></div><div class="lbl" id="autoLbl">5.0s</div></div>
+            <div class="spin" id="spin"></div>
+            <div class="zoom-badge" id="zoomBadge">1.0x</div>
+            <div class="vprog" id="vprog"><i id="vprogFill"></i></div>
+            <div class="speed-badge" id="speedBadge"><span data-ic="play"></span><span data-ic="play"></span><b>2×</b></div>
+
+            <!-- TikTok/IG-style bottom-left infoable overlay -->
+            <div class="media-info" id="mediaInfoOverlay">
+              <div class="mi-top" id="idTagBox">
+                <span class="idtag" id="idTag">#1</span>
+                <span class="idfmt" id="idFormat"></span>
+                <span class="idscore" id="idScore"></span>
+                <button class="mi-all" onclick="PE.openInfo()" title="View all tags &amp; info">All tags ›</button>
+              </div>
+              <div class="mi-tags" id="idQuickTags"></div>
+            </div>
+
+            <button class="stage-fab" id="soundBtn" onclick="PE.toggleSound()" title="Sound (M)" aria-label="Video sound" style="display:none"><span data-ic="mute"></span></button>
           </div>
 
-          <div class="hint l" id="hintL"><span class="h-ico" data-ic="trash"></span><span>Remove</span></div>
-          <div class="hint r" id="hintR"><span class="h-ico" data-ic="plus"></span><span>Save</span></div>
-          <div class="hintv d" id="hintD"><span class="h-ico" data-ic="arrowUp"></span><span>Next</span></div>
-          <div class="hintv u" id="hintU"><span class="h-ico" data-ic="arrowDown"></span><span>Previous</span></div>
-
-          <div class="autobar" id="autoBar"><div class="fill" id="autoFill"></div><div class="lbl" id="autoLbl">5.0s</div></div>
-          <div class="spin" id="spin"></div>
-          <div class="zoom-badge" id="zoomBadge">1.0x</div>
-          <div class="vprog" id="vprog"><i id="vprogFill"></i></div>
-          <div class="speed-badge" id="speedBadge"><span data-ic="play"></span><span data-ic="play"></span><b>2×</b></div>
-
-          <div class="idtag-box" id="idTagBox"><span class="idtag" id="idTag">#1</span><span class="idfmt" id="idFormat"></span></div>
-          <button class="stage-fab" id="soundBtn" onclick="PE.toggleSound()" title="Sound (M)" aria-label="Video sound" style="display:none"><span data-ic="mute"></span></button>
-        </div>
-
-        <!-- Active tag/playlist context: floating pill -->
-        <div class="ctxbar">
-          <div class="chip" id="chip">
-            <span class="ck-ico" id="chipIco"></span>
-            <span class="ck-txt"><small id="chipKind">TAG</small><b id="chipName"></b></span>
-            <span class="ck-pos" id="chipPos"></span>
-            <button class="ck-x" onclick="PE.leavePlaylist()" title="Exit" aria-label="Exit"><span data-ic="x"></span></button>
-            <i class="ck-bar"><u id="chipBar"></u></i>
+          <!-- Active tag/playlist/FYP context: floating pill -->
+          <div class="ctxbar">
+            <div class="chip" id="chip">
+              <span class="ck-ico" id="chipIco"></span>
+              <span class="ck-txt"><small id="chipKind">TAG</small><b id="chipName"></b></span>
+              <span class="ck-pos" id="chipPos"></span>
+              <button class="ck-tune" id="chipTune" onclick="PE.openTaste()" title="Tune FYP &amp; Drafts" style="display:none">Tune</button>
+              <button class="ck-x" onclick="PE.leavePlaylist()" title="Exit" aria-label="Exit"><span data-ic="x"></span></button>
+              <i class="ck-bar"><u id="chipBar"></u></i>
+            </div>
           </div>
-        </div>
 
-        <!-- Vertical action rail: reactions (Like / Save) separated from utilities -->
-        <aside class="post-actionbar" id="postActionBar" aria-label="Post actions">
-          <button class="action-btn act-like" id="favBtn" onclick="PE.toggleFav()" title="Like (F)"><span class="a-ico" id="favIco" data-ic="heart"></span><span class="a-lbl" id="favText">Like</span></button>
-          <button class="action-btn" onclick="PE.openComments()" title="Comments (C)"><span class="a-ico" data-ic="comment"></span><span class="a-lbl">Comment</span></button>
-        <button class="action-btn act-save" id="plBtnAction" onclick="PE.togglePopup()" title="Save to collection (P)"><span class="a-ico" id="plIcoAction" data-ic="bookmark"></span><span class="a-lbl">Save</span></button>
-          <i class="act-sep" aria-hidden="true"></i>
-          <button class="action-btn" id="autoBtn" onclick="PE.toggleAuto()" title="Autoplay (A)"><span class="a-ico" id="autoIco" data-ic="play"></span><span class="a-lbl" id="autoTxt">Auto</span></button>
-          <button class="action-btn" onclick="PE.openInfo()" title="Details (I)"><span class="a-ico" data-ic="info"></span><span class="a-lbl">Info</span></button>
-        </aside>
-      </div>
-    </main>
+          <!-- Vertical action rail: reactions (Like / Save) separated from utilities -->
+          <aside class="post-actionbar" id="postActionBar" aria-label="Post actions">
+            <button class="action-btn act-like" id="favBtn" onclick="PE.toggleFav()" title="Like (F)"><span class="a-ico" id="favIco" data-ic="heart"></span><span class="a-lbl" id="favText">Like</span></button>
+            <button class="action-btn" onclick="PE.openComments()" title="Comments (C)"><span class="a-ico" data-ic="comment"></span><span class="a-lbl">Comment</span></button>
+            <button class="action-btn act-save" id="plBtnAction" onclick="PE.togglePopup()" title="Save to collection (P)"><span class="a-ico" id="plIcoAction" data-ic="bookmark"></span><span class="a-lbl">Save</span></button>
+            <i class="act-sep" aria-hidden="true"></i>
+            <button class="action-btn" id="autoBtn" onclick="PE.toggleAuto()" title="Autoplay (A)"><span class="a-ico" id="autoIco" data-ic="play"></span><span class="a-lbl" id="autoTxt">Auto</span></button>
+            <button class="action-btn" onclick="PE.openInfo()" title="Details (I)"><span class="a-ico" data-ic="info"></span><span class="a-lbl">Info</span></button>
+          </aside>
+        </div>
+      </main>
+    </div>
   </div>
 
   <!-- PANEL: right drawer (desktop) / bottom sheet (mobile) -->
