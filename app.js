@@ -1148,27 +1148,16 @@ var PE = (function () {
   }
   function updateChip() {
     var chip = $("chip"), ord, i, kind, name, ico, fy = !!activeTag && isForYou();
+    var d = activeTasteDraft();
     if ($("tabForYou")) {
       $("tabForYou").classList.toggle("on", fy);
       $("tabNormal").classList.toggle("on", !fy);
-      $("tabForYou").title = fy ? "Tap to tune FYP & Drafts" : "For You feed";
+      $("tabForYou").title = fy ? ("Draft: " + (d ? d.name : "Default") + " · Tap to tune FYP & Drafts") : "For You feed";
     }
     syncDraftCue();
     var ct = $("chipTune");
-    if (ct) ct.style.display = fy ? "inline-flex" : "none";
-    if (fy) {
-      var d = activeTasteDraft();
-      ord = activeOrder() || []; i = ord.indexOf(current);
-      $("chipIco").innerHTML = ic("sparkle");
-      $("chipKind").textContent = "FOR YOU";
-      $("chipName").textContent = d ? d.name : "Default";
-      $("chipPos").textContent = i >= 0 ? (i + 1) + "/" + ord.length + (tagHasMore ? "+" : "") : ord.length;
-      $("chipBar").style.width = (i >= 0 && ord.length ? ((i + 1) / ord.length * 100) : 0) + "%";
-      chip.classList.remove("pl");
-      chip.title = "For You: " + (d ? d.name : "Default");
-      chip.classList.add("on");
-      return;
-    }
+    if (ct) ct.style.display = "none";
+    if (fy) { chip.classList.remove("on"); return; }
     if (activeTag) {
       kind = shuffleOn ? "TAG · SHUFFLE" : "TAG"; name = activeTag; ico = "tag"; chip.classList.remove("pl");
     } else {
@@ -1328,13 +1317,20 @@ var PE = (function () {
       else if (ty === 2) series.push([tv, "copy"]);
       else if (COMMON_GENERAL_SEED.indexOf(k) === -1 && k !== "video" && k !== "sound" && k !== "animated" && k !== "tagme") other.push([tv, ""]);
     });
-    var picks = artists.slice(0, 2).concat(chars.slice(0, 2), series.slice(0, 1)).slice(0, 3);
+    var picks = artists.slice(0, 1).concat(chars.slice(0, 1), series.slice(0, 1)).slice(0, 2);
     if (!picks.length) picks = other.slice(0, 2);
     picks.forEach(function (p) {
-      var bt = el("button", "mi-chip" + (p[1] ? " " + p[1] : ""), p[0]);
+      var bt = el("button", "mi-chip" + (p[1] ? " " + p[1] : ""), "#" + p[0]);
+      bt.title = p[0];
       bt.onclick = function (e) { e.stopPropagation(); openTag(p[0]); };
       qBox.appendChild(bt);
     });
+    var rem = toks.length - picks.length;
+    if (rem > 0) {
+      var mb = el("button", "mi-more", "+" + rem + " more");
+      mb.onclick = function (e) { e.stopPropagation(); openInfo(); };
+      qBox.appendChild(mb);
+    }
   }
   function showStatus(msg) {
     emptyStage();
