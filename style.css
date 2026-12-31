@@ -1011,11 +1011,29 @@ body.fs .fs-exit { display: grid; }
 .td-ratio-bar i.vid { background: var(--c-artist); display: block; }
 .td-ratio-lbl { display: flex; justify-content: space-between; font-size: 11px; color: var(--tx3); gap: 8px; }
 .td-ratio-lbl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.td-add { flex-shrink: 0; display: flex; gap: 6px; align-items: stretch; }
+.td-add-wrap { position: relative; flex-shrink: 0; }
+.td-add { display: flex; gap: 6px; align-items: stretch; }
 .td-add input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: var(--r2); background: var(--s2); border: 1px solid var(--line); color: var(--tx); font-size: 13px; outline: none; }
 .td-add input:focus { border-color: var(--ac); }
 .td-add .pill { height: 38px; border-radius: var(--r2); padding: 0 11px; flex-shrink: 0; }
 .td-add .pill.td-ico-btn { width: 38px; padding: 0; font-size: 16px; font-weight: 700; }
+.td-ac {
+  position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 12;
+  display: none; flex-direction: column; gap: 2px; padding: 5px; max-height: 176px; overflow-y: auto;
+  background: var(--s1); border: 1px solid var(--line2); border-radius: var(--r2);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, .75);
+}
+.td-ac.open { display: flex; }
+.td-ac-row { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px 6px; border-radius: 8px; }
+.td-ac-row:hover { background: var(--s2); }
+.td-ac-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; text-align: left; }
+.td-ac-nm { font-size: 12.5px; font-weight: 600; color: var(--tx); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.td-ac-cnt { margin-left: auto; flex-shrink: 0; font: 500 11px var(--mono); color: var(--tx3); }
+.td-ac-btn { width: 26px; height: 26px; flex-shrink: 0; border-radius: 7px; background: var(--s3); color: var(--tx); font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.td-ac-btn:hover { background: var(--ac); color: var(--ac-ink); }
+.td-ac-btn.dng { color: var(--dng); background: var(--dng-soft); }
+.td-ac-btn.dng:hover { background: var(--dng); color: #fff; }
+.td-ac-msg { padding: 8px 10px; font-size: 12px; color: var(--tx3); }
 .td-list-meta { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px; font-size: 11px; color: var(--tx3); }
 .td-list-meta .pill { height: 24px; padding: 0 9px; font-size: 11px; }
 .td-body .pl-fbar { flex-shrink: 0; }

@@ -4717,8 +4717,32 @@ var PE = (function () {
       body.appendChild(rw);
     }
 
+    var addWrap = el("div", "td-add-wrap");
     var addRow = el("div", "td-add");
-    var inp = el("input"); inp.type = "text"; inp.placeholder = "Add/filter tag (comma for multi)…"; inp.value = tasteSearch;
+    var inp = el("input"); inp.type = "text"; inp.placeholder = "Search or add tag (comma for multi)…"; inp.value = tasteSearch;
+    inp.autocomplete = "off"; inp.autocapitalize = "off";
+    var acBox = el("div", "td-ac");
+    var acTimer = null, acTok = 0;
+
+    function closeAc() { acBox.classList.remove("open"); acBox.innerHTML = ""; }
+    function addOneTasteTag(tagName, delta, ty) {
+      var v = normTag(tagName); if (!v) return;
+      if (ty) rememberTagType(v, ty);
+      var cur = Object.prototype.hasOwnProperty.call(taste, v) ? taste[v] : 0;
+      taste[v] = Math.max(-20, Math.min(50, cur + delta));
+      saveTaste();
+      tasteSearch = ""; inp.value = ""; closeAc();
+      if (delta < 0 && tasteTab !== "muted") {
+        tasteTab = "muted";
+        tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
+      } else if (delta > 0 && tasteTab === "muted") {
+        tasteTab = "top";
+        tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
+      }
+      updateTasteStats();
+      paintTasteList(false);
+      toast((delta > 0 ? "Boosted: " : "Muted: ") + v + " (" + (delta > 0 ? "+" : "") + delta + ")", "ok");
+    }
     function applyAddTags(delta) {
       var raw = (inp.value || "").split(",").map(normTag).filter(Boolean);
       var tags = uniq(raw);
@@ -4728,7 +4752,7 @@ var PE = (function () {
         taste[v] = Math.max(-20, Math.min(50, cur + delta));
       });
       saveTaste();
-      tasteSearch = ""; inp.value = "";
+      tasteSearch = ""; inp.value = ""; closeAc();
       if (delta < 0 && tasteTab !== "muted") {
         tasteTab = "muted";
         tBtns.forEach(function (x) { x[1].classList.toggle("on", x[0] === tasteTab); });
@@ -4741,13 +4765,51 @@ var PE = (function () {
       var lbl = delta > 0 ? "Boosted" : "Muted";
       toast(tags.length === 1 ? (lbl + ": " + tags[0] + " (" + (delta > 0 ? "+" : "") + delta + ")") : (lbl + " " + tags.length + " tags"), "ok");
     }
+    function renderAcItems(items) {
+      acBox.innerHTML = "";
+      if (!items || !items.length) { closeAc(); return; }
+      items.slice(0, 8).forEach(function (it) {
+        var val = normTag(it.value || it); if (!val) return;
+        var ty = it.type || tagTypeMap[val] || 0;
+        var row = el("div", "td-ac-row");
+        var main = el("button", "td-ac-main");
+        main.appendChild(el("span", "td-ac-nm", val));
+        if (ty === 8) main.appendChild(el("span", "td-cat artist", "Artist"));
+        else if (ty === 4) main.appendChild(el("span", "td-cat char", "Char"));
+        else if (ty === 2) main.appendChild(el("span", "td-cat copy", "Series"));
+        if (it.count) main.appendChild(el("span", "td-ac-cnt", fmtN(it.count)));
+        main.onclick = function () { addOneTasteTag(val, 5, ty); };
+        var pB = el("button", "td-ac-btn", "+"); pB.title = "Boost (+5)";
+        pB.onclick = function (e) { e.stopPropagation(); addOneTasteTag(val, 5, ty); };
+        var mB = el("button", "td-ac-btn dng", "−"); mB.title = "Mute (-5)";
+        mB.onclick = function (e) { e.stopPropagation(); addOneTasteTag(val, -5, ty); };
+        row.appendChild(main); row.appendChild(pB); row.appendChild(mB);
+        acBox.appendChild(row);
+      });
+      acBox.classList.add("open");
+    }
     inp.addEventListener("input", function () {
       tasteSearch = inp.value;
       paintTasteList(false);
+      clearTimeout(acTimer);
+      var parts = (inp.value || "").split(",");
+      var q = normTag(parts[parts.length - 1]);
+      if (q.length < 2) { closeAc(); return; }
+      var myTok = ++acTok;
+      acTimer = setTimeout(function () {
+        r34Autocomplete(q).then(function (res) {
+          if (myTok !== acTok) return;
+          if (res && res.length) { renderAcItems(res); return; }
+          var local = Object.keys(tagTypeMap).filter(function (k) { return k.indexOf(q) !== -1; }).slice(0, 6).map(function (k) { return { value: k, count: 0, type: tagTypeMap[k] }; });
+          renderAcItems(local);
+        }).catch(function () { if (myTok === acTok) closeAc(); });
+      }, 240);
     });
     inp.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") applyAddTags(5);
+      if (e.key === "Enter") { e.preventDefault(); applyAddTags(5); }
+      else if (e.key === "Escape") closeAc();
     });
+    body.addEventListener("pointerdown", function (e) { if (!e.target.closest(".td-add-wrap")) closeAc(); });
     var boostBtn = el("button", "pill pri td-ico-btn", "+");
     boostBtn.title = "Add / Boost tag (+5)"; boostBtn.setAttribute("aria-label", "Add or boost tag (+5)");
     boostBtn.onclick = function () { applyAddTags(5); };
@@ -4755,7 +4817,9 @@ var PE = (function () {
     muteBtn.title = "Add / Mute tag (-5)"; muteBtn.setAttribute("aria-label", "Add or mute tag (-5)");
     muteBtn.onclick = function () { applyAddTags(-5); };
     addRow.appendChild(inp); addRow.appendChild(boostBtn); addRow.appendChild(muteBtn);
-    body.appendChild(addRow);
+    addWrap.appendChild(addRow);
+    addWrap.appendChild(acBox);
+    body.appendChild(addWrap);
 
     var fbar = el("div", "pl-fbar");
     var tabs = [["top", "Top"], ["artist", "Artist"], ["char", "Character"], ["copy", "Series"], ["muted", "Muted"]];
